@@ -4,9 +4,19 @@
 
 @layer base {
   body {
-    background-color: #060a13;
+    background-color: #050811;
+    background-image:
+      radial-gradient(ellipse 75% 45% at 12% 0%, rgba(14, 165, 233, 0.11), transparent 60%),
+      radial-gradient(ellipse 65% 40% at 88% 4%, rgba(99, 102, 241, 0.10), transparent 55%);
+    background-attachment: fixed;
     color: #f1f5f9;
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  }
+}
+
+@layer components {
+  .soc-card {
+    @apply rounded-2xl border border-white/[0.07] bg-[#0B1220]/85 backdrop-blur-md shadow-[0_12px_36px_-18px_rgba(0,0,0,0.8)];
   }
 }
 
@@ -17,27 +27,29 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #0a101f;
+  background: rgba(10, 16, 31, 0.6);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #1e293b;
+  background: rgba(51, 65, 85, 0.7);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: rgba(100, 116, 139, 0.9);
 }
 
 @keyframes pulse-border {
   0%, 100% {
-    border-color: rgba(239, 68, 68, 0.45);
+    border-color: rgba(239, 68, 68, 0.35);
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.1);
   }
   50% {
-    border-color: rgba(239, 68, 68, 0.9);
+    border-color: rgba(239, 68, 68, 0.75);
+    box-shadow: 0 0 28px -6px rgba(239, 68, 68, 0.25);
   }
 }
 
 .animate-pulse-danger {
-  animation: pulse-border 2s ease-in-out infinite;
+  animation: pulse-border 2.4s ease-in-out infinite;
 }

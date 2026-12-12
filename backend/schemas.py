@@ -20,6 +20,7 @@ class TransactionFeatures(BaseModel):
 class TransactionInput(TransactionFeatures):
     transaction_id: Optional[str] = None
     user_id: Optional[str] = None
+    customer_name: Optional[str] = None
     location: Optional[str] = None
     previous_location: Optional[str] = None
     merchant: Optional[str] = None
@@ -49,6 +50,7 @@ class AIAnalystReport(BaseModel):
 class AnalysisResponse(BaseModel):
     transaction_id: str
     user_id: str
+    customer_name: str
     location: str
     previous_location: Optional[str] = None
     merchant: str

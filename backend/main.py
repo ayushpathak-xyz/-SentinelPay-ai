@@ -196,6 +196,7 @@ async def _run_hybrid_pipeline(tx: TransactionInput) -> AnalysisResponse:
         update={
             "transaction_id": tx.transaction_id or f"TXN-{uuid.uuid4().hex[:8].upper()}",
             "user_id": tx.user_id or "USR-API-01",
+            "customer_name": tx.customer_name or "Cardholder Account",
             "location": tx.location or "Mumbai, IN",
             "previous_location": tx.previous_location or default_prev_loc,
             "merchant": tx.merchant or "Direct Merchant Gateway",
@@ -235,6 +236,7 @@ async def _run_hybrid_pipeline(tx: TransactionInput) -> AnalysisResponse:
     return AnalysisResponse(
         transaction_id=enriched_tx.transaction_id or "",
         user_id=enriched_tx.user_id or "",
+        customer_name=enriched_tx.customer_name or "Cardholder Account",
         location=enriched_tx.location or "",
         previous_location=enriched_tx.previous_location,
         merchant=enriched_tx.merchant or "",

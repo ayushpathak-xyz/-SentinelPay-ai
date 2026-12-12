@@ -1,6 +1,7 @@
 import {
   CheckCircle2,
   CreditCard,
+  FlaskConical,
   PlaneTakeoff,
   Radio,
   ShieldOff,
@@ -18,6 +19,7 @@ interface SimulatorControlsProps {
   onSimulateImpossibleTravel: () => void;
   onSimulateCardTestingBurst: () => void;
   onSimulateAccountTakeover: () => void;
+  onOpenCustomModal: () => void;
   onClearFeed: () => void;
 }
 
@@ -30,16 +32,19 @@ export function SimulatorControls({
   onSimulateImpossibleTravel,
   onSimulateCardTestingBurst,
   onSimulateAccountTakeover,
+  onOpenCustomModal,
   onClearFeed,
 }: SimulatorControlsProps) {
   return (
-    <section className="rounded-xl border border-slate-800/90 bg-[#0D1424] p-4">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+    <section className="soc-card p-4">
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2">
-            <Zap className="h-4 w-4 text-cyan-400" />
+            <div className="rounded-lg bg-cyan-500/15 p-1.5 text-cyan-400">
+              <Zap className="h-3.5 w-3.5" />
+            </div>
             <h2 className="text-sm font-semibold tracking-wide text-slate-100">
-              Live Demo Attack Simulator
+              Live Attack Simulator
             </h2>
           </div>
 
@@ -50,8 +55,8 @@ export function SimulatorControls({
             aria-checked={autoStream}
             className={`inline-flex items-center gap-2.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-all ${
               autoStream
-                ? 'border-cyan-500/60 bg-cyan-500/15 text-cyan-200 shadow-glow'
-                : 'border-slate-700 bg-slate-900/80 text-slate-300 hover:border-slate-600'
+                ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-200 shadow-glow'
+                : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/20'
             }`}
           >
             <Radio
@@ -72,8 +77,9 @@ export function SimulatorControls({
               />
             </span>
           </button>
-          <span className="text-xs text-slate-500">
-            {autoStream ? 'Streaming 1 tx / 1.5s' : 'Paused — trigger scenarios manually'}
+
+          <span className="text-xs text-slate-400">
+            {autoStream ? 'Live stream · 1 tx / 1.5s' : 'Standby — trigger scenarios or stream live'}
           </span>
         </div>
 
@@ -82,7 +88,7 @@ export function SimulatorControls({
             type="button"
             onClick={onSimulateNormal}
             disabled={isSimulating}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-300 transition-all hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-3 py-1.5 text-xs font-semibold text-emerald-300 transition-all hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <CheckCircle2 className="h-3.5 w-3.5" />
             {activeScenario === 'normal' ? 'Simulating...' : 'Simulate Normal Tx'}
@@ -92,7 +98,7 @@ export function SimulatorControls({
             type="button"
             onClick={onSimulateImpossibleTravel}
             disabled={isSimulating}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/50 bg-gradient-to-r from-amber-500/20 to-red-500/20 px-3 py-1.5 text-xs font-semibold text-amber-200 transition-all hover:from-amber-500/30 hover:to-red-500/30 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/45 bg-gradient-to-r from-amber-500/15 to-rose-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200 transition-all hover:from-amber-500/25 hover:to-rose-500/25 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <PlaneTakeoff className="h-3.5 w-3.5 text-amber-400" />
             {activeScenario === 'impossible_travel'
@@ -104,7 +110,7 @@ export function SimulatorControls({
             type="button"
             onClick={onSimulateCardTestingBurst}
             disabled={isSimulating}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-orange-500/50 bg-orange-500/15 px-3 py-1.5 text-xs font-semibold text-orange-200 transition-all hover:bg-orange-500/25 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-orange-500/45 bg-orange-500/15 px-3 py-1.5 text-xs font-semibold text-orange-200 transition-all hover:bg-orange-500/25 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <CreditCard className="h-3.5 w-3.5 text-orange-400" />
             {activeScenario === 'card_testing'
@@ -116,9 +122,9 @@ export function SimulatorControls({
             type="button"
             onClick={onSimulateAccountTakeover}
             disabled={isSimulating}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/60 bg-red-500/20 px-3 py-1.5 text-xs font-semibold text-red-200 transition-all hover:bg-red-500/30 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/50 bg-rose-500/18 px-3 py-1.5 text-xs font-semibold text-rose-200 transition-all hover:bg-rose-500/28 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <ShieldOff className="h-3.5 w-3.5 text-red-400" />
+            <ShieldOff className="h-3.5 w-3.5 text-rose-400" />
             {activeScenario === 'account_takeover'
               ? 'Triggering ATO...'
               : 'Simulate Account Takeover'}
@@ -126,9 +132,19 @@ export function SimulatorControls({
 
           <button
             type="button"
+            onClick={onOpenCustomModal}
+            disabled={isSimulating}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-400/35 bg-indigo-500/15 px-3 py-1.5 text-xs font-semibold text-indigo-200 transition-all hover:bg-indigo-500/25 disabled:opacity-50"
+          >
+            <FlaskConical className="h-3.5 w-3.5 text-indigo-300" />
+            Custom Tx
+          </button>
+
+          <button
+            type="button"
             onClick={onClearFeed}
             title="Clear local dashboard feed"
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-400 transition-colors hover:border-slate-600 hover:text-slate-200"
+            className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-xs font-medium text-slate-400 transition-colors hover:border-white/20 hover:text-slate-200"
           >
             <Trash2 className="h-3.5 w-3.5" />
             Clear

@@ -1,4 +1,9 @@
-import type { ModelMetrics, SimulationScenario, TransactionAnalysis } from './types';
+import type {
+  CustomTransactionInput,
+  ModelMetrics,
+  SimulationScenario,
+  TransactionAnalysis,
+} from './types';
 
 const API_BASE =
   (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ||
@@ -30,6 +35,15 @@ export function simulateScenario(scenario: SimulationScenario): Promise<Transact
   });
 }
 
+export function analyzeCustomTransaction(
+  payload: CustomTransactionInput,
+): Promise<TransactionAnalysis> {
+  return requestJson<TransactionAnalysis>('/api/analyze', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export function formatINR(amount: number): string {
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
@@ -49,4 +63,11 @@ export function formatShortTime(isoTimestamp: string): string {
   } catch {
     return '--:--:--';
   }
+}
+
+export function getInitials(name?: string): string {
+  if (!name) return 'SP';
+  const parts = name.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }

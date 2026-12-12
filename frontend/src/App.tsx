@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, ShieldCheck, Sparkles } from 'lucide-react';
-import { fetchMetrics, simulateScenario } from './api';
+import { analyzeCustomTransaction, fetchMetrics, simulateScenario } from './api';
+import { CustomTxModal } from './components/CustomTxModal';
 import { ExplainabilityDrawer } from './components/ExplainabilityDrawer';
 import { KpiBar } from './components/KpiBar';
 import { RiskTrendChart } from './components/RiskTrendChart';
 import { SimulatorControls } from './components/SimulatorControls';
 import { TransactionFeed } from './components/TransactionFeed';
-import type { ModelMetrics, SimulationScenario, TransactionAnalysis } from './types';
+import type {
+  CustomTransactionInput,
+  ModelMetrics,
+  RecommendedAction,
+  SimulationScenario,
+  TransactionAnalysis,
+  TransactionStatus,
+} from './types';
 
 const MAX_FEED_ITEMS = 60;
 
@@ -18,6 +26,12 @@ function pickAutoStreamScenario(): SimulationScenario {
   return 'account_takeover';
 }
 
+function decisionToStatus(decision: RecommendedAction): TransactionStatus {
+  if (decision === 'FREEZE_ACCOUNT') return 'BLOCKED';
+  if (decision === 'CHALLENGE_2FA') return '2FA REQUIRED';
+  return 'APPROVED';
+}
+
 export function App() {
   const [transactions, setTransactions] = useState<TransactionAnalysis[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -25,6 +39,8 @@ export function App() {
   const [autoStream, setAutoStream] = useState<boolean>(false);
   const [isSimulating, setIsSimulating] = useState<boolean>(false);
   const [activeScenario, setActiveScenario] = useState<SimulationScenario | null>(null);
+  const [isCustomModalOpen, setIsCustomModalOpen] = useState<boolean>(false);
+  const [analystDecisions, setAnalystDecisions] = useState<Record<string, RecommendedAction>>({});
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const streamInFlightRef = useRef(false);
@@ -96,6 +112,37 @@ export function App() {
     }
   }, [appendTransaction, refreshMetrics]);
 
+  const handleCustomAnalyze = useCallback(
+    async (payload: CustomTransactionInput) => {
+      try {
+        setIsSimulating(true);
+        const result = await analyzeCustomTransaction(payload);
+        appendTransaction(result, true);
+        setErrorMessage(null);
+        void refreshMetrics();
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : 'Custom analysis failed');
+      } finally {
+        setIsSimulating(false);
+      }
+    },
+    [appendTransaction, refreshMetrics],
+  );
+
+  const handleAnalystDecision = useCallback(
+    (transactionId: string, decision: RecommendedAction) => {
+      setAnalystDecisions((prev) => ({ ...prev, [transactionId]: decision }));
+      setTransactions((prev) =>
+        prev.map((tx) =>
+          tx.transaction_id === transactionId
+            ? { ...tx, status: decisionToStatus(decision), recommended_action: decision }
+            : tx,
+        ),
+      );
+    },
+    [],
+  );
+
   useEffect(() => {
     if (!autoStream) return;
 
@@ -150,12 +197,12 @@ export function App() {
       : localStats.localAvgLatency;
 
   return (
-    <div className="min-h-screen bg-[#060A13] text-slate-100">
+    <div className="min-h-screen text-slate-100">
       {/* Top SOC Header */}
-      <header className="border-b border-slate-800/80 bg-[#080E1B]/95 backdrop-blur">
+      <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-[#060A14]/85 backdrop-blur-xl">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-cyan-500/40 bg-cyan-500/15 text-cyan-300 shadow-glow">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-cyan-400/40 bg-gradient-to-br from-cyan-500/20 to-indigo-500/20 text-cyan-300 shadow-glow">
               <ShieldCheck className="h-5 w-5" />
             </div>
             <div>
@@ -163,12 +210,12 @@ export function App() {
                 <h1 className="text-base font-bold tracking-tight text-white sm:text-lg">
                   SentinelPay AI
                 </h1>
-                <span className="rounded border border-cyan-500/30 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-cyan-300">
+                <span className="rounded-md border border-cyan-400/30 bg-cyan-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-cyan-300">
                   PS14 · HYBRID SOC
                 </span>
               </div>
               <p className="text-xs text-slate-400">
-                Two-Layer Real-Time Fraud Scoring (XGBoost + SHAP) &amp; Explainable AI Analyst
+                Sub-50ms XGBoost + TreeSHAP Engine &amp; Human-in-the-Loop Gemini SAR Copilot
               </p>
             </div>
           </div>
@@ -181,7 +228,7 @@ export function App() {
             <span
               className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[11px] ${
                 metrics?.gemini_enabled
-                  ? 'border-indigo-500/40 bg-indigo-500/15 text-indigo-200'
+                  ? 'border-indigo-400/40 bg-indigo-500/15 text-indigo-200'
                   : 'border-amber-500/30 bg-amber-500/10 text-amber-200'
               }`}
             >
@@ -196,8 +243,8 @@ export function App() {
 
       <main className="mx-auto flex max-w-[1600px] flex-col gap-4 px-4 py-4 sm:px-6">
         {errorMessage && (
-          <div className="flex items-center gap-2 rounded-xl border border-red-500/40 bg-red-950/30 px-4 py-2.5 text-xs text-red-200">
-            <AlertCircle className="h-4 w-4 shrink-0 text-red-400" />
+          <div className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-950/30 px-4 py-2.5 text-xs text-rose-200">
+            <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
             <span>{errorMessage}</span>
           </div>
         )}
@@ -221,9 +268,11 @@ export function App() {
           onSimulateImpossibleTravel={() => void triggerSingleScenario('impossible_travel')}
           onSimulateCardTestingBurst={() => void triggerCardTestingBurst()}
           onSimulateAccountTakeover={() => void triggerSingleScenario('account_takeover')}
+          onOpenCustomModal={() => setIsCustomModalOpen(true)}
           onClearFeed={() => {
             setTransactions([]);
             setSelectedId(null);
+            setAnalystDecisions({});
           }}
         />
 
@@ -237,13 +286,24 @@ export function App() {
             />
           </div>
           <div className="xl:col-span-5">
-            <ExplainabilityDrawer transaction={selectedTransaction} />
+            <ExplainabilityDrawer
+              transaction={selectedTransaction}
+              analystDecisions={analystDecisions}
+              onAnalystDecision={handleAnalystDecision}
+            />
           </div>
         </section>
 
         {/* 5. Real-Time Risk Trend Chart */}
         <RiskTrendChart transactions={transactions} />
       </main>
+
+      <CustomTxModal
+        isOpen={isCustomModalOpen}
+        onClose={() => setIsCustomModalOpen(false)}
+        onSubmit={handleCustomAnalyze}
+        isSubmitting={isSimulating}
+      />
     </div>
   );
 }

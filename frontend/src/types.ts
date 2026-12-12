@@ -17,6 +17,14 @@ export interface TransactionFeatures {
   merchant_risk_score: number;
 }
 
+export interface CustomTransactionInput extends TransactionFeatures {
+  customer_name?: string;
+  location?: string;
+  previous_location?: string;
+  merchant?: string;
+  payment_method?: string;
+}
+
 export interface ShapContribution {
   feature: string;
   label: string;
@@ -38,6 +46,7 @@ export interface AIAnalystReport {
 export interface TransactionAnalysis {
   transaction_id: string;
   user_id: string;
+  customer_name?: string;
   location: string;
   previous_location?: string | null;
   merchant: string;

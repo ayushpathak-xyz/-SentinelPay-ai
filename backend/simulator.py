@@ -58,12 +58,24 @@ INTERNATIONAL_ATO_MERCHANTS = [
 ]
 
 
+CUSTOMER_PERSONAS = [
+    ("USR-4821", "Aarav Sharma"),
+    ("USR-7104", "Priya Nair"),
+    ("USR-2930", "Rohan Mehta"),
+    ("USR-6158", "Ananya Iyer"),
+    ("USR-3492", "Kabir Verma"),
+    ("USR-8275", "Sneha Kulkarni"),
+    ("USR-5049", "Vikram Joshi"),
+    ("USR-9183", "Meera Reddy"),
+]
+
+
 def _make_tx_id() -> str:
     return f"TXN-{uuid.uuid4().hex[:8].upper()}"
 
 
-def _make_user_id() -> str:
-    return f"USR-{random.randint(1042, 9875)}"
+def _pick_customer() -> tuple[str, str]:
+    return random.choice(CUSTOMER_PERSONAS)
 
 
 def build_simulated_transaction(scenario: str) -> TransactionInput:
@@ -71,13 +83,15 @@ def build_simulated_transaction(scenario: str) -> TransactionInput:
     scenario_key = scenario.lower().strip()
     now_iso = datetime.now(timezone.utc).isoformat()
     local_hour = datetime.now().hour
+    user_id, customer_name = _pick_customer()
 
     if scenario_key == "normal":
         merchant, channel, m_risk = random.choice(NORMAL_MERCHANTS)
         city = random.choice(INDIAN_CITIES)
         return TransactionInput(
             transaction_id=_make_tx_id(),
-            user_id=_make_user_id(),
+            user_id=user_id,
+            customer_name=customer_name,
             location=city,
             previous_location=city,
             merchant=merchant,
@@ -99,7 +113,8 @@ def build_simulated_transaction(scenario: str) -> TransactionInput:
         merchant, channel, m_risk = random.choice(HIGH_RISK_DOMESTIC_MERCHANTS)
         return TransactionInput(
             transaction_id=_make_tx_id(),
-            user_id=_make_user_id(),
+            user_id=user_id,
+            customer_name=customer_name,
             location=curr_city,
             previous_location=prev_city,
             merchant=merchant,
@@ -121,7 +136,8 @@ def build_simulated_transaction(scenario: str) -> TransactionInput:
         city = random.choice(INDIAN_CITIES)
         return TransactionInput(
             transaction_id=_make_tx_id(),
-            user_id=_make_user_id(),
+            user_id=user_id,
+            customer_name=customer_name,
             location=city,
             previous_location=random.choice(INDIAN_CITIES),
             merchant=merchant,
@@ -143,7 +159,8 @@ def build_simulated_transaction(scenario: str) -> TransactionInput:
         prev_city = random.choice(INDIAN_CITIES)
         return TransactionInput(
             transaction_id=_make_tx_id(),
-            user_id=_make_user_id(),
+            user_id=user_id,
+            customer_name=customer_name,
             location=foreign_city,
             previous_location=prev_city,
             merchant=merchant,

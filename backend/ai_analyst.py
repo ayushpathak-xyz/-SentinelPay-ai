@@ -86,7 +86,7 @@ class AIAnalystService:
             "Write a concise, exactly 2-sentence plain-English Suspicious Activity Report (SAR) "
             "explaining why this flagged transaction is suspicious and choose the recommended action.\n\n"
             f"Transaction ID: {tx.transaction_id}\n"
-            f"User ID: {tx.user_id}\n"
+            f"Customer: {tx.customer_name or 'Cardholder'} ({tx.user_id})\n"
             f"Amount: INR {tx.amount:,.2f} ({tx.amount_ratio_to_user_avg:.1f}x user average)\n"
             f"Channel / Merchant: {tx.payment_method} at {tx.merchant}\n"
             f"Location: {tx.location} (Previous: {tx.previous_location or 'Unknown'}, "
@@ -139,10 +139,11 @@ class AIAnalystService:
             f"{s.label} ({s.formatted_value})" for s in top_shap[:2]
         )
         score_pct = round(risk_score * 100, 1)
+        customer_label = f"{tx.customer_name} ({tx.user_id})" if tx.customer_name else (tx.user_id or "this account")
 
         if tx.tx_count_last_10min >= 4 and tx.amount <= 250:
             sentence_1 = (
-                f"Automated card-testing burst detected ({score_pct}% risk): "
+                f"Automated card-testing burst detected on {customer_label} ({score_pct}% risk): "
                 f"{tx.tx_count_last_10min} rapid micro-charges including INR {tx.amount:,.0f} at {tx.merchant} "
                 f"driven by {drivers_text}."
             )
@@ -151,29 +152,29 @@ class AIAnalystService:
             )
         elif tx.is_new_device == 1 and tx.is_international == 1:
             sentence_1 = (
-                f"Suspected account takeover ({score_pct}% risk): "
-                f"unrecognized device attempted cross-border INR {tx.amount:,.0f} ({tx.amount_ratio_to_user_avg:.1f}x user avg) "
-                f"at {tx.merchant} in {tx.location}."
+                f"Suspected account takeover for {customer_label} ({score_pct}% risk): "
+                f"an unrecognized device attempted a cross-border INR {tx.amount:,.0f} payment "
+                f"({tx.amount_ratio_to_user_avg:.1f}x usual spend) at {tx.merchant} in {tx.location}."
             )
             action = "FREEZE_ACCOUNT"
         elif tx.distance_from_last_tx_km >= 500:
             sentence_1 = (
-                f"Flagged high-velocity impossible travel alert ({score_pct}% risk): "
-                f"INR {tx.amount:,.0f} initiated from {tx.location}, jumping "
+                f"Impossible travel alert for {customer_label} ({score_pct}% risk): "
+                f"INR {tx.amount:,.0f} was initiated from {tx.location}, jumping "
                 f"{tx.distance_from_last_tx_km:,.0f} km from {tx.previous_location or 'prior terminal'}."
             )
             action = "FREEZE_ACCOUNT"
         elif tx.is_new_device == 1 and tx.amount_ratio_to_user_avg >= 5.0:
             sentence_1 = (
-                f"Suspected account takeover ({score_pct}% risk): "
-                f"unrecognized device attempted INR {tx.amount:,.0f} ({tx.amount_ratio_to_user_avg:.1f}x user avg) "
+                f"Suspected account takeover for {customer_label} ({score_pct}% risk): "
+                f"an unrecognized device attempted INR {tx.amount:,.0f} ({tx.amount_ratio_to_user_avg:.1f}x usual spend) "
                 f"at {tx.merchant} in {tx.location}."
             )
             action = "FREEZE_ACCOUNT"
         else:
             sentence_1 = (
-                f"Elevated anomaly score ({score_pct}% risk) for INR {tx.amount:,.0f} at {tx.merchant}, "
-                f"primarily triggered by {drivers_text}."
+                f"Elevated anomaly score for {customer_label} ({score_pct}% risk) on INR {tx.amount:,.0f} "
+                f"at {tx.merchant}, primarily triggered by {drivers_text}."
             )
             action = "FREEZE_ACCOUNT" if risk_score >= 0.82 else "CHALLENGE_2FA"
 

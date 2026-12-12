@@ -17,13 +17,13 @@ interface RiskTrendChartProps {
 }
 
 export function RiskTrendChart({ transactions }: RiskTrendChartProps) {
-  // Transactions arrive newest-first; chart displays chronological left-to-right (last 25)
   const chartData = transactions
     .slice(0, 25)
     .reverse()
     .map((tx, idx) => ({
       index: idx + 1,
       id: tx.transaction_id,
+      customer: tx.customer_name || tx.user_id,
       time: formatShortTime(tx.timestamp),
       risk: tx.risk_percentage,
       amount: tx.features.amount,
@@ -32,7 +32,7 @@ export function RiskTrendChart({ transactions }: RiskTrendChartProps) {
     }));
 
   return (
-    <section className="rounded-xl border border-slate-800/90 bg-[#0D1424] p-4">
+    <section className="soc-card p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Activity className="h-4 w-4 text-cyan-400" />
@@ -47,7 +47,7 @@ export function RiskTrendChart({ transactions }: RiskTrendChartProps) {
             35% 2FA Threshold
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-red-400" />
+            <span className="h-2 w-2 rounded-full bg-rose-400" />
             65% Gemini AI SAR Trigger
           </span>
         </div>
@@ -55,7 +55,7 @@ export function RiskTrendChart({ transactions }: RiskTrendChartProps) {
 
       <div className="h-52 w-full">
         {chartData.length === 0 ? (
-          <div className="flex h-full items-center justify-center rounded-lg border border-dashed border-slate-800 text-xs text-slate-500">
+          <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-white/10 text-xs text-slate-500">
             Risk trend telemetry will plot as transactions stream in.
           </div>
         ) : (
@@ -67,11 +67,11 @@ export function RiskTrendChart({ transactions }: RiskTrendChartProps) {
                   <stop offset="95%" stopColor="#38bdf8" stopOpacity={0.02} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" vertical={false} />
               <XAxis
                 dataKey="time"
                 tick={{ fill: '#64748b', fontSize: 10 }}
-                axisLine={{ stroke: '#1e293b' }}
+                axisLine={{ stroke: 'rgba(148,163,184,0.18)' }}
                 tickLine={false}
               />
               <YAxis
@@ -83,25 +83,25 @@ export function RiskTrendChart({ transactions }: RiskTrendChartProps) {
               />
               <ReferenceLine
                 y={65}
-                stroke="#ef4444"
+                stroke="#f43f5e"
                 strokeDasharray="4 4"
-                strokeOpacity={0.7}
+                strokeOpacity={0.75}
               />
               <ReferenceLine
                 y={35}
                 stroke="#f59e0b"
                 strokeDasharray="4 4"
-                strokeOpacity={0.55}
+                strokeOpacity={0.6}
               />
               <Tooltip
                 content={({ active, payload }) => {
                   if (!active || !payload?.length) return null;
                   const point = payload[0].payload as (typeof chartData)[number];
                   return (
-                    <div className="rounded-lg border border-slate-700 bg-slate-950/95 px-3 py-2 text-xs shadow-xl">
+                    <div className="rounded-xl border border-white/10 bg-slate-950/95 px-3 py-2 text-xs shadow-xl">
                       <div className="font-mono font-bold text-white">{point.id}</div>
                       <div className="mt-0.5 text-slate-400">
-                        {point.time} · {point.scenario.replace('_', ' ')}
+                        {point.customer} · {point.time}
                       </div>
                       <div className="mt-1 flex items-center gap-3 font-mono">
                         <span className="text-cyan-300">Risk: {point.risk}%</span>

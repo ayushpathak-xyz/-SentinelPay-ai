@@ -7,6 +7,7 @@ import {
   Lock,
   ShieldCheck,
   Sparkles,
+  UserCheck,
 } from 'lucide-react';
 import {
   Bar,
@@ -17,11 +18,13 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { formatINR } from '../api';
+import { formatINR, getInitials } from '../api';
 import type { RecommendedAction, TransactionAnalysis } from '../types';
 
 interface ExplainabilityDrawerProps {
   transaction: TransactionAnalysis | null;
+  analystDecisions: Record<string, RecommendedAction>;
+  onAnalystDecision: (transactionId: string, decision: RecommendedAction) => void;
 }
 
 function getActionBadge(action: RecommendedAction) {
@@ -29,8 +32,8 @@ function getActionBadge(action: RecommendedAction) {
     case 'FREEZE_ACCOUNT':
       return {
         label: 'FREEZE_ACCOUNT',
-        classes: 'border-red-500/60 bg-red-500/20 text-red-200',
-        icon: <Lock className="h-3.5 w-3.5 text-red-400" />,
+        classes: 'border-rose-500/60 bg-rose-500/20 text-rose-200',
+        icon: <Lock className="h-3.5 w-3.5 text-rose-400" />,
       };
     case 'CHALLENGE_2FA':
       return {
@@ -47,23 +50,33 @@ function getActionBadge(action: RecommendedAction) {
   }
 }
 
-export function ExplainabilityDrawer({ transaction }: ExplainabilityDrawerProps) {
+export function ExplainabilityDrawer({
+  transaction,
+  analystDecisions,
+  onAnalystDecision,
+}: ExplainabilityDrawerProps) {
   if (!transaction) {
     return (
-      <aside className="flex h-[480px] flex-col items-center justify-center rounded-xl border border-slate-800/90 bg-[#0D1424] p-6 text-center">
-        <Bot className="h-10 w-10 text-slate-600" />
+      <aside className="soc-card flex h-[520px] flex-col items-center justify-center p-6 text-center">
+        <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+          <Bot className="h-8 w-8 text-cyan-400/70" />
+        </div>
         <h3 className="mt-3 text-sm font-semibold text-slate-200">
           AI Analyst &amp; SHAP Inspector
         </h3>
         <p className="mt-1 max-w-xs text-xs text-slate-500">
-          Select any transaction from the real-time feed to inspect Layer 1 SHAP drivers and
-          Layer 2 Gemini SAR compliance reasoning.
+          Select any transaction from the live feed to inspect Layer 1 TreeSHAP risk drivers and
+          Layer 2 Gemini 2.5 Flash compliance reasoning.
         </p>
       </aside>
     );
   }
 
-  const actionMeta = getActionBadge(transaction.ai_analyst.recommended_action);
+  const effectiveDecision =
+    analystDecisions[transaction.transaction_id] ?? transaction.ai_analyst.recommended_action;
+  const hasOverride = Boolean(analystDecisions[transaction.transaction_id]);
+  const actionMeta = getActionBadge(effectiveDecision);
+
   const shapData = transaction.top_shap_factors.map((factor) => ({
     name: factor.label,
     impact: Number(factor.impact_pct.toFixed(1)),
@@ -76,31 +89,38 @@ export function ExplainabilityDrawer({ transaction }: ExplainabilityDrawerProps)
 
   return (
     <aside
-      className={`flex h-[480px] flex-col overflow-y-auto rounded-xl border bg-[#0D1424] p-4 ${
-        isHighRisk ? 'animate-pulse-danger border-red-500/50' : 'border-slate-800/90'
+      className={`soc-card flex h-[520px] flex-col overflow-y-auto p-4 ${
+        isHighRisk ? 'animate-pulse-danger border-rose-500/50' : ''
       }`}
     >
-      {/* Header */}
-      <div className="flex items-start justify-between gap-2 border-b border-slate-800 pb-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="font-mono text-sm font-bold text-white">
-              {transaction.transaction_id}
-            </span>
-            <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] uppercase text-slate-300">
-              {transaction.scenario_tag.replace('_', ' ')}
-            </span>
+      {/* Header with Persona & Risk Score */}
+      <div className="flex items-start justify-between gap-2 border-b border-white/[0.08] pb-3">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-cyan-500/30 bg-cyan-500/10 font-mono text-xs font-bold text-cyan-200">
+            {getInitials(transaction.customer_name)}
           </div>
-          <p className="mt-0.5 text-xs text-slate-400">
-            {transaction.merchant} · {transaction.payment_method} · {transaction.user_id}
-          </p>
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-sm font-bold text-white">
+                {transaction.transaction_id}
+              </span>
+              <span className="rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] uppercase text-slate-300">
+                {transaction.scenario_tag.replace('_', ' ')}
+              </span>
+            </div>
+            <p className="mt-0.5 text-xs text-slate-400">
+              <span className="text-slate-200">{transaction.customer_name || transaction.user_id}</span>
+              {' · '}
+              {transaction.merchant} · {transaction.payment_method}
+            </p>
+          </div>
         </div>
 
         <div className="text-right">
           <div
-            className={`font-mono text-xl font-bold tabular-nums ${
+            className={`font-mono text-lg font-bold tabular-nums ${
               transaction.risk_percentage >= 65
-                ? 'text-red-400'
+                ? 'text-rose-400'
                 : transaction.risk_percentage >= 35
                   ? 'text-amber-400'
                   : 'text-emerald-400'
@@ -108,28 +128,44 @@ export function ExplainabilityDrawer({ transaction }: ExplainabilityDrawerProps)
           >
             {transaction.risk_percentage}% Risk
           </div>
-          <div className="flex items-center justify-end gap-1 text-[11px] font-mono text-slate-400">
+          <div className="flex items-center justify-end gap-1 font-mono text-[11px] text-slate-400">
             <Clock className="h-3 w-3 text-emerald-400" />
             <span>ML {transaction.ml_latency_ms.toFixed(2)}ms</span>
           </div>
         </div>
       </div>
 
+      {/* Visual Risk Meter */}
+      <div className="mt-3">
+        <div className="h-2 w-full overflow-hidden rounded-full bg-slate-900">
+          <div
+            className={`h-full rounded-full transition-all duration-300 ${
+              transaction.risk_percentage >= 65
+                ? 'bg-gradient-to-r from-amber-500 to-rose-500'
+                : transaction.risk_percentage >= 35
+                  ? 'bg-amber-400'
+                  : 'bg-emerald-400'
+            }`}
+            style={{ width: `${Math.max(4, transaction.risk_percentage)}%` }}
+          />
+        </div>
+      </div>
+
       {/* Metadata Quick Grid */}
       <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
-        <div className="rounded-lg border border-slate-800/80 bg-[#080D1A] p-2">
+        <div className="rounded-xl border border-white/[0.06] bg-[#070C18] p-2.5">
           <span className="block text-[10px] uppercase text-slate-500">Amount</span>
           <span className="font-mono font-semibold text-slate-100">
             {formatINR(transaction.features.amount)}
           </span>
         </div>
-        <div className="rounded-lg border border-slate-800/80 bg-[#080D1A] p-2">
+        <div className="rounded-xl border border-white/[0.06] bg-[#070C18] p-2.5">
           <span className="block text-[10px] uppercase text-slate-500">Geo Distance</span>
           <span className="font-mono font-semibold text-slate-100">
             {transaction.features.distance_from_last_tx_km.toFixed(1)} km
           </span>
         </div>
-        <div className="rounded-lg border border-slate-800/80 bg-[#080D1A] p-2">
+        <div className="rounded-xl border border-white/[0.06] bg-[#070C18] p-2.5">
           <span className="block text-[10px] uppercase text-slate-500">10m Velocity</span>
           <span className="font-mono font-semibold text-slate-100">
             {transaction.features.tx_count_last_10min} tx
@@ -138,30 +174,26 @@ export function ExplainabilityDrawer({ transaction }: ExplainabilityDrawerProps)
       </div>
 
       {/* Top Risk Drivers (SHAP Feature Contributions) */}
-      <div className="mt-4">
-        <div className="mb-2 flex items-center justify-between">
+      <div className="mt-3.5">
+        <div className="mb-1.5 flex items-center justify-between">
           <div className="flex items-center gap-1.5">
             <BarChart3 className="h-3.5 w-3.5 text-cyan-400" />
             <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
               Top Risk Drivers (SHAP)
             </h3>
           </div>
-          <span className="font-mono text-[10px] text-slate-500">Feature Attribution %</span>
+          <span className="font-mono text-[10px] text-slate-500">Attribution %</span>
         </div>
 
-        <div className="rounded-lg border border-slate-800/80 bg-[#080D1A] p-2.5">
-          <div className="h-32 w-full">
+        <div className="rounded-xl border border-white/[0.06] bg-[#070C18] p-2.5">
+          <div className="h-28 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={shapData}
                 layout="vertical"
                 margin={{ top: 2, right: 16, left: 4, bottom: 2 }}
               >
-                <XAxis
-                  type="number"
-                  domain={[0, 100]}
-                  hide
-                />
+                <XAxis type="number" domain={[0, 100]} hide />
                 <YAxis
                   type="category"
                   dataKey="name"
@@ -176,7 +208,7 @@ export function ExplainabilityDrawer({ transaction }: ExplainabilityDrawerProps)
                     if (!active || !payload?.length) return null;
                     const item = payload[0].payload as (typeof shapData)[number];
                     return (
-                      <div className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs shadow-xl">
+                      <div className="rounded-lg border border-white/10 bg-slate-950 px-2.5 py-1.5 text-xs shadow-xl">
                         <div className="font-semibold text-slate-100">{item.name}</div>
                         <div className="font-mono text-slate-300">
                           Value: {item.formattedValue}
@@ -188,11 +220,11 @@ export function ExplainabilityDrawer({ transaction }: ExplainabilityDrawerProps)
                     );
                   }}
                 />
-                <Bar dataKey="impact" radius={[0, 4, 4, 0]} barSize={16}>
+                <Bar dataKey="impact" radius={[0, 6, 6, 0]} barSize={14}>
                   {shapData.map((entry, idx) => (
                     <Cell
                       key={`shap-${idx}`}
-                      fill={entry.increasesRisk ? '#ef4444' : '#10b981'}
+                      fill={entry.increasesRisk ? '#f43f5e' : '#10b981'}
                     />
                   ))}
                 </Bar>
@@ -200,7 +232,7 @@ export function ExplainabilityDrawer({ transaction }: ExplainabilityDrawerProps)
             </ResponsiveContainer>
           </div>
 
-          <div className="mt-1.5 space-y-1 border-t border-slate-800/80 pt-2">
+          <div className="mt-1 space-y-1 border-t border-white/[0.06] pt-2">
             {transaction.top_shap_factors.map((factor) => (
               <div
                 key={factor.feature}
@@ -213,11 +245,13 @@ export function ExplainabilityDrawer({ transaction }: ExplainabilityDrawerProps)
                 <span
                   className={`font-mono font-semibold ${
                     factor.direction === 'increases_risk'
-                      ? 'text-red-400'
+                      ? 'text-rose-400'
                       : 'text-emerald-400'
                   }`}
                 >
-                  {factor.shap_value >= 0 ? `+${factor.shap_value.toFixed(2)}` : factor.shap_value.toFixed(2)}{' '}
+                  {factor.shap_value >= 0
+                    ? `+${factor.shap_value.toFixed(2)}`
+                    : factor.shap_value.toFixed(2)}{' '}
                   ({factor.impact_pct.toFixed(0)}%)
                 </span>
               </div>
@@ -226,9 +260,9 @@ export function ExplainabilityDrawer({ transaction }: ExplainabilityDrawerProps)
         </div>
       </div>
 
-      {/* Gemini AI Audit Summary Card */}
-      <div className="mt-4 flex-1">
-        <div className="rounded-xl border border-indigo-500/30 bg-gradient-to-br from-indigo-950/40 via-[#0C1326] to-slate-900/90 p-3.5">
+      {/* Gemini AI Audit Summary Card + Human-in-the-loop Analyst Controls */}
+      <div className="mt-3.5 flex-1">
+        <div className="rounded-xl border border-indigo-400/25 bg-gradient-to-br from-indigo-950/45 via-[#0B1224] to-slate-900/90 p-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <Sparkles className="h-4 w-4 text-indigo-400" />
@@ -245,21 +279,62 @@ export function ExplainabilityDrawer({ transaction }: ExplainabilityDrawerProps)
             </span>
           </div>
 
-          <p className="mt-2.5 text-xs leading-relaxed text-slate-200">
+          <p className="mt-2 text-xs leading-relaxed text-slate-200">
             {transaction.ai_analyst.summary}
           </p>
 
-          <div className="mt-3 flex items-center justify-between border-t border-indigo-500/20 pt-2.5">
-            <span className="flex items-center gap-1 text-[11px] text-slate-400">
-              <ShieldCheck className="h-3.5 w-3.5 text-slate-400" />
-              Recommended Action
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-indigo-400/15 pt-2.5">
+            <span className="flex items-center gap-1.5 text-[11px] text-slate-400">
+              {hasOverride ? (
+                <UserCheck className="h-3.5 w-3.5 text-cyan-400" />
+              ) : (
+                <ShieldCheck className="h-3.5 w-3.5 text-slate-400" />
+              )}
+              {hasOverride ? 'Analyst Decision' : 'Recommended Action'}
             </span>
             <span
-              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-mono text-[11px] font-bold ${actionMeta.classes}`}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[11px] font-bold ${actionMeta.classes}`}
             >
               {actionMeta.icon}
               {actionMeta.label}
             </span>
+          </div>
+
+          {/* Human-in-the-loop Quick Actions */}
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onAnalystDecision(transaction.transaction_id, 'FREEZE_ACCOUNT')}
+              className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                effectiveDecision === 'FREEZE_ACCOUNT'
+                  ? 'border-rose-500/60 bg-rose-500/20 text-rose-200'
+                  : 'border-white/10 bg-white/[0.03] text-slate-400 hover:border-rose-500/40 hover:text-rose-200'
+              }`}
+            >
+              Confirm Freeze
+            </button>
+            <button
+              type="button"
+              onClick={() => onAnalystDecision(transaction.transaction_id, 'CHALLENGE_2FA')}
+              className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                effectiveDecision === 'CHALLENGE_2FA'
+                  ? 'border-amber-500/60 bg-amber-500/20 text-amber-200'
+                  : 'border-white/10 bg-white/[0.03] text-slate-400 hover:border-amber-500/40 hover:text-amber-200'
+              }`}
+            >
+              Send 2FA
+            </button>
+            <button
+              type="button"
+              onClick={() => onAnalystDecision(transaction.transaction_id, 'APPROVE')}
+              className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                effectiveDecision === 'APPROVE'
+                  ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-200'
+                  : 'border-white/10 bg-white/[0.03] text-slate-400 hover:border-emerald-500/40 hover:text-emerald-200'
+              }`}
+            >
+              Mark Safe
+            </button>
           </div>
         </div>
       </div>

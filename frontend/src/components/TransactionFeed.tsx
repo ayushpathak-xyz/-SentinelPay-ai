@@ -1,5 +1,6 @@
+import { useMemo, useState } from 'react';
 import { ArrowRight, Globe, ShieldAlert, Smartphone, Terminal } from 'lucide-react';
-import { formatINR, formatShortTime } from '../api';
+import { formatINR, formatShortTime, getInitials } from '../api';
 import type { TransactionAnalysis, TransactionStatus } from '../types';
 
 interface TransactionFeedProps {
@@ -8,6 +9,8 @@ interface TransactionFeedProps {
   onSelect: (tx: TransactionAnalysis) => void;
 }
 
+type StatusFilter = 'ALL' | TransactionStatus;
+
 function getStatusStyles(status: TransactionStatus): string {
   switch (status) {
     case 'APPROVED':
@@ -15,12 +18,12 @@ function getStatusStyles(status: TransactionStatus): string {
     case '2FA REQUIRED':
       return 'border-amber-500/40 bg-amber-500/15 text-amber-300';
     case 'BLOCKED':
-      return 'border-red-500/50 bg-red-500/20 text-red-300';
+      return 'border-rose-500/50 bg-rose-500/20 text-rose-300';
   }
 }
 
 function getRiskBadgeStyles(riskPct: number): string {
-  if (riskPct >= 65) return 'bg-red-500/20 text-red-300 border-red-500/40';
+  if (riskPct >= 65) return 'bg-rose-500/20 text-rose-300 border-rose-500/40';
   if (riskPct >= 35) return 'bg-amber-500/20 text-amber-300 border-amber-500/40';
   return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
 }
@@ -30,46 +33,74 @@ export function TransactionFeed({
   selectedId,
   onSelect,
 }: TransactionFeedProps) {
+  const [filter, setFilter] = useState<StatusFilter>('ALL');
+
+  const filteredTransactions = useMemo(() => {
+    if (filter === 'ALL') return transactions;
+    return transactions.filter((t) => t.status === filter);
+  }, [transactions, filter]);
+
   return (
-    <div className="flex h-[480px] flex-col rounded-xl border border-slate-800/90 bg-[#0D1424]">
-      <div className="flex items-center justify-between border-b border-slate-800/80 px-4 py-3">
+    <div className="soc-card flex h-[520px] flex-col overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-4 py-3">
         <div className="flex items-center gap-2">
           <Terminal className="h-4 w-4 text-cyan-400" />
           <h2 className="text-sm font-semibold text-slate-100">
             Real-Time Transaction Feed
           </h2>
-          <span className="rounded-full bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-400">
-            {transactions.length} events
+          <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[11px] text-slate-300">
+            {filteredTransactions.length}
           </span>
         </div>
-        <span className="text-xs text-slate-500">Click any row for SHAP &amp; AI inspection</span>
+
+        <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-[#060B16]/80 p-1 text-[11px]">
+          {(['ALL', 'BLOCKED', '2FA REQUIRED', 'APPROVED'] as StatusFilter[]).map((tab) => {
+            const active = filter === tab;
+            return (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setFilter(tab)}
+                className={`rounded-lg px-2 py-1 font-medium transition-colors ${
+                  active
+                    ? 'bg-cyan-500/20 text-cyan-200'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {tab === 'ALL' ? 'All' : tab === '2FA REQUIRED' ? '2FA' : tab}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {transactions.length === 0 ? (
+      {filteredTransactions.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
           <ShieldAlert className="h-9 w-9 text-slate-600" />
-          <p className="text-sm font-medium text-slate-300">Awaiting live transactions</p>
+          <p className="text-sm font-medium text-slate-300">
+            {transactions.length === 0 ? 'Awaiting live transactions' : `No ${filter} transactions yet`}
+          </p>
           <p className="max-w-sm text-xs text-slate-500">
-            Toggle <span className="text-cyan-400">Auto-Stream Traffic</span> or trigger one of the
-            attack scenarios above to inspect sub-50ms XGBoost + Gemini 2.5 Flash detections.
+            Toggle <span className="text-cyan-400">Auto-Stream Traffic</span> or trigger any attack
+            scenario above to watch sub-50ms XGBoost + Gemini 2.5 Flash scoring live.
           </p>
         </div>
       ) : (
         <div className="flex-1 overflow-auto">
           <table className="w-full border-collapse text-left text-xs">
-            <thead className="sticky top-0 z-10 bg-[#0A101D] text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              <tr className="border-b border-slate-800/90">
-                <th className="px-3.5 py-2.5">Transaction</th>
-                <th className="px-3 py-2.5">User</th>
+            <thead className="sticky top-0 z-10 bg-[#080E1B]/95 text-[11px] font-semibold uppercase tracking-wider text-slate-400 backdrop-blur">
+              <tr className="border-b border-white/[0.07]">
+                <th className="px-4 py-2.5">Transaction</th>
+                <th className="px-3 py-2.5">Customer</th>
                 <th className="px-3 py-2.5">Location</th>
                 <th className="px-3 py-2.5 text-right">Amount</th>
-                <th className="px-3 py-2.5 text-center">Risk Score</th>
+                <th className="px-3 py-2.5 text-center">Risk</th>
                 <th className="px-3 py-2.5 text-right">Latency</th>
-                <th className="px-3.5 py-2.5 text-right">Status</th>
+                <th className="px-4 py-2.5 text-right">Status</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60">
-              {transactions.map((tx) => {
+            <tbody className="divide-y divide-white/[0.05]">
+              {filteredTransactions.map((tx) => {
                 const isSelected = tx.transaction_id === selectedId;
                 const hasGeoJump =
                   tx.previous_location &&
@@ -82,14 +113,14 @@ export function TransactionFeed({
                     onClick={() => onSelect(tx)}
                     className={`cursor-pointer transition-colors ${
                       isSelected
-                        ? 'bg-cyan-500/10 ring-1 ring-inset ring-cyan-500/40'
+                        ? 'bg-cyan-500/12 ring-1 ring-inset ring-cyan-400/40'
                         : tx.status === 'BLOCKED'
-                          ? 'bg-red-950/15 hover:bg-red-950/25'
-                          : 'hover:bg-slate-800/40'
+                          ? 'bg-rose-950/15 hover:bg-rose-950/25'
+                          : 'hover:bg-white/[0.03]'
                     }`}
                   >
-                    <td className="px-3.5 py-2.5">
-                      <div className="flex items-center gap-2">
+                    <td className="px-4 py-2.5">
+                      <div className="flex items-center gap-1.5">
                         <span className="font-mono font-semibold text-slate-100">
                           {tx.transaction_id}
                         </span>
@@ -99,13 +130,13 @@ export function TransactionFeed({
                           </span>
                         )}
                         {tx.features.is_international === 1 && (
-                          <span title="International Transaction" className="text-red-400">
+                          <span title="International Transaction" className="text-rose-400">
                             <Globe className="h-3 w-3" />
                           </span>
                         )}
                       </div>
                       <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-500">
-                        <span>{tx.merchant}</span>
+                        <span className="truncate max-w-[130px] text-slate-400">{tx.merchant}</span>
                         <span>·</span>
                         <span>{tx.payment_method}</span>
                         <span>·</span>
@@ -113,13 +144,25 @@ export function TransactionFeed({
                       </div>
                     </td>
 
-                    <td className="px-3 py-2.5 font-mono text-slate-300">{tx.user_id}</td>
+                    <td className="px-3 py-2.5">
+                      <div className="flex items-center gap-2">
+                        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/10 bg-gradient-to-br from-slate-800 to-slate-900 font-mono text-[10px] font-semibold text-cyan-200">
+                          {getInitials(tx.customer_name)}
+                        </div>
+                        <div>
+                          <div className="font-medium text-slate-200">
+                            {tx.customer_name || tx.user_id}
+                          </div>
+                          <div className="font-mono text-[10px] text-slate-500">{tx.user_id}</div>
+                        </div>
+                      </div>
+                    </td>
 
                     <td className="px-3 py-2.5 text-slate-300">
                       {hasGeoJump ? (
                         <div className="flex items-center gap-1 text-[11px]">
                           <span className="text-slate-400">{tx.previous_location?.split(',')[0]}</span>
-                          <ArrowRight className="h-3 w-3 text-red-400" />
+                          <ArrowRight className="h-3 w-3 text-rose-400" />
                           <span className="font-medium text-amber-300">
                             {tx.location.split(',')[0]}
                           </span>
@@ -147,9 +190,9 @@ export function TransactionFeed({
                       {tx.ml_latency_ms.toFixed(1)} ms
                     </td>
 
-                    <td className="px-3.5 py-2.5 text-right">
+                    <td className="px-4 py-2.5 text-right">
                       <span
-                        className={`inline-flex items-center rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold tracking-wide ${getStatusStyles(
+                        className={`inline-flex items-center rounded-lg border px-2 py-0.5 font-mono text-[10px] font-bold tracking-wide ${getStatusStyles(
                           tx.status,
                         )}`}
                       >
