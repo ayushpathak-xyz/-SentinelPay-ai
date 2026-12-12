@@ -1,0 +1,193 @@
+"""Layer 2: Asynchronous Gemini 2.5 Flash Explainable AI Analyst with rule-based fallback."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import time
+from typing import Literal
+
+from google import genai
+from google.genai import types
+
+from schemas import AIAnalystReport, ShapContribution, TransactionInput
+
+logger = logging.getLogger("sentinelpay.analyst")
+
+VALID_ACTIONS: set[str] = {"APPROVE", "CHALLENGE_2FA", "FREEZE_ACCOUNT"}
+
+
+class AIAnalystService:
+    """Generates Suspicious Activity Reports (SAR) for high-risk transactions."""
+
+    def __init__(self) -> None:
+        self.api_key = (os.getenv("GEMINI_API_KEY") or "").strip()
+        if self.api_key in {"", "your_gemini_api_key_here"}:
+            self.api_key = ""
+        self.model_name = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+        self._client = genai.Client(api_key=self.api_key) if self.api_key else None
+
+    @property
+    def is_gemini_configured(self) -> bool:
+        return self._client is not None
+
+    async def analyze(
+        self,
+        tx: TransactionInput,
+        risk_score: float,
+        top_shap: list[ShapContribution],
+    ) -> AIAnalystReport:
+        """Run Layer 2 SAR analysis when risk_score >= 0.65."""
+        if risk_score < 0.65:
+            action: Literal["APPROVE", "CHALLENGE_2FA", "FREEZE_ACCOUNT"] = (
+                "CHALLENGE_2FA" if risk_score >= 0.35 else "APPROVE"
+            )
+            summary = (
+                "Moderate anomaly signals detected; step-up 2FA verification recommended before settlement."
+                if action == "CHALLENGE_2FA"
+                else "Transaction behavioral profile matches baseline user activity with negligible fraud risk."
+            )
+            return AIAnalystReport(
+                triggered=False,
+                source="skipped",
+                summary=summary,
+                recommended_action=action,
+                analyst_latency_ms=0.0,
+            )
+
+        start = time.perf_counter()
+        if self._client is not None:
+            try:
+                report = await asyncio.wait_for(
+                    self._call_gemini(tx, risk_score, top_shap, start),
+                    timeout=6.0,
+                )
+                return report
+            except Exception as exc:
+                logger.warning("Gemini API fallback triggered: %s", exc)
+
+        return self._rule_based_fallback(tx, risk_score, top_shap, start)
+
+    async def _call_gemini(
+        self,
+        tx: TransactionInput,
+        risk_score: float,
+        top_shap: list[ShapContribution],
+        start_perf: float,
+    ) -> AIAnalystReport:
+        shap_lines = "\n".join(
+            f"- {s.label}: {s.formatted_value} (SHAP impact: {s.shap_value:+.3f}, {s.impact_pct:.1f}%)"
+            for s in top_shap
+        )
+        prompt = (
+            "You are a senior FinTech Fraud Compliance & SOC Analyst. "
+            "Write a concise, exactly 2-sentence plain-English Suspicious Activity Report (SAR) "
+            "explaining why this flagged transaction is suspicious and choose the recommended action.\n\n"
+            f"Transaction ID: {tx.transaction_id}\n"
+            f"User ID: {tx.user_id}\n"
+            f"Amount: INR {tx.amount:,.2f} ({tx.amount_ratio_to_user_avg:.1f}x user average)\n"
+            f"Channel / Merchant: {tx.payment_method} at {tx.merchant}\n"
+            f"Location: {tx.location} (Previous: {tx.previous_location or 'Unknown'}, "
+            f"Distance: {tx.distance_from_last_tx_km:.1f} km)\n"
+            f"Velocity (last 10m): {tx.tx_count_last_10min} txs | Hour: {tx.hour_of_day}:00\n"
+            f"New Device: {bool(tx.is_new_device)} | International: {bool(tx.is_international)} | "
+            f"Merchant Risk: {tx.merchant_risk_score:.2f}\n"
+            f"ML Fraud Risk Score: {risk_score * 100:.1f}%\n"
+            f"Top SHAP Risk Drivers:\n{shap_lines}\n\n"
+            "Return strict JSON with keys:\n"
+            '  "summary": "<exactly 2 crisp sentences suitable for a compliance SAR>",\n'
+            '  "recommended_action": "<one of APPROVE, CHALLENGE_2FA, FREEZE_ACCOUNT>"'
+        )
+
+        response = await self._client.aio.models.generate_content(
+            model=self.model_name,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                temperature=0.2,
+                max_output_tokens=220,
+            ),
+        )
+
+        raw_text = (response.text or "").strip()
+        payload = json.loads(raw_text)
+        summary = str(payload.get("summary", "")).strip()
+        action = str(payload.get("recommended_action", "FREEZE_ACCOUNT")).strip().upper()
+        if action not in VALID_ACTIONS or not summary:
+            raise ValueError("Invalid Gemini JSON payload")
+
+        elapsed_ms = round((time.perf_counter() - start_perf) * 1000.0, 2)
+        return AIAnalystReport(
+            triggered=True,
+            source="gemini-2.5-flash",
+            summary=summary,
+            recommended_action=action,  # type: ignore[arg-type]
+            analyst_latency_ms=elapsed_ms,
+        )
+
+    def _rule_based_fallback(
+        self,
+        tx: TransactionInput,
+        risk_score: float,
+        top_shap: list[ShapContribution],
+        start_perf: float,
+    ) -> AIAnalystReport:
+        """Deterministic plain-English SAR fallback when GEMINI_API_KEY is absent or unavailable."""
+        drivers_text = ", ".join(
+            f"{s.label} ({s.formatted_value})" for s in top_shap[:2]
+        )
+        score_pct = round(risk_score * 100, 1)
+
+        if tx.tx_count_last_10min >= 4 and tx.amount <= 250:
+            sentence_1 = (
+                f"Automated card-testing burst detected ({score_pct}% risk): "
+                f"{tx.tx_count_last_10min} rapid micro-charges including INR {tx.amount:,.0f} at {tx.merchant} "
+                f"driven by {drivers_text}."
+            )
+            action: Literal["APPROVE", "CHALLENGE_2FA", "FREEZE_ACCOUNT"] = (
+                "FREEZE_ACCOUNT" if risk_score >= 0.80 else "CHALLENGE_2FA"
+            )
+        elif tx.is_new_device == 1 and tx.is_international == 1:
+            sentence_1 = (
+                f"Suspected account takeover ({score_pct}% risk): "
+                f"unrecognized device attempted cross-border INR {tx.amount:,.0f} ({tx.amount_ratio_to_user_avg:.1f}x user avg) "
+                f"at {tx.merchant} in {tx.location}."
+            )
+            action = "FREEZE_ACCOUNT"
+        elif tx.distance_from_last_tx_km >= 500:
+            sentence_1 = (
+                f"Flagged high-velocity impossible travel alert ({score_pct}% risk): "
+                f"INR {tx.amount:,.0f} initiated from {tx.location}, jumping "
+                f"{tx.distance_from_last_tx_km:,.0f} km from {tx.previous_location or 'prior terminal'}."
+            )
+            action = "FREEZE_ACCOUNT"
+        elif tx.is_new_device == 1 and tx.amount_ratio_to_user_avg >= 5.0:
+            sentence_1 = (
+                f"Suspected account takeover ({score_pct}% risk): "
+                f"unrecognized device attempted INR {tx.amount:,.0f} ({tx.amount_ratio_to_user_avg:.1f}x user avg) "
+                f"at {tx.merchant} in {tx.location}."
+            )
+            action = "FREEZE_ACCOUNT"
+        else:
+            sentence_1 = (
+                f"Elevated anomaly score ({score_pct}% risk) for INR {tx.amount:,.0f} at {tx.merchant}, "
+                f"primarily triggered by {drivers_text}."
+            )
+            action = "FREEZE_ACCOUNT" if risk_score >= 0.82 else "CHALLENGE_2FA"
+
+        sentence_2 = (
+            f"Top SHAP attribution confirms abnormal risk concentration across {drivers_text}; "
+            f"immediate {'account freeze and credential revocation' if action == 'FREEZE_ACCOUNT' else 'biometric 2FA challenge'} "
+            "is recommended to prevent unauthorized settlement."
+        )
+
+        elapsed_ms = round((time.perf_counter() - start_perf) * 1000.0, 2)
+        return AIAnalystReport(
+            triggered=True,
+            source="rule-based-fallback",
+            summary=f"{sentence_1} {sentence_2}",
+            recommended_action=action,
+            analyst_latency_ms=elapsed_ms,
+        )
