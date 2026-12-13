@@ -11,20 +11,19 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.metrics import (
+    average_precision_score,
     f1_score,
     precision_score,
     recall_score,
     roc_auc_score,
 )
 from sklearn.model_selection import train_test_split
-from sklearn.preprocessing import StandardScaler
 from xgboost import XGBClassifier
 
 logger = logging.getLogger("sentinelpay.trainer")
 
 BACKEND_DIR = Path(__file__).resolve().parent
 MODEL_PATH = BACKEND_DIR / "fraud_model.joblib"
-SCALER_PATH = BACKEND_DIR / "scaler.joblib"
 METRICS_PATH = BACKEND_DIR / "metrics.json"
 
 FEATURE_NAMES: list[str] = [
@@ -43,7 +42,7 @@ def generate_synthetic_transactions(n_samples: int = 12000, seed: int = 42) -> p
     """Generate a realistic synthetic digital payment/UPI/card transaction dataset."""
     rng = np.random.default_rng(seed)
 
-    n_legit = int(n_samples * 0.88)
+    n_legit = int(n_samples * 0.95)  # ~5% fraud: still high vs. reality, but PR-AUC is reported
     n_fraud_total = n_samples - n_legit
     n_impossible_travel = n_fraud_total // 3
     n_card_testing = n_fraud_total // 3
@@ -153,9 +152,9 @@ def train_and_save_model(n_samples: int = 12000) -> dict:
         X, y, test_size=0.2, random_state=42, stratify=y
     )
 
-    scaler = StandardScaler()
-    X_train_scaled = scaler.fit_transform(X_train.to_numpy(dtype=np.float32))
-    X_test_scaled = scaler.transform(X_test.to_numpy(dtype=np.float32))
+    # Tree models are scale-invariant, so features go in raw (no scaler to keep in sync).
+    X_train_arr = X_train.to_numpy(dtype=np.float32)
+    X_test_arr = X_test.to_numpy(dtype=np.float32)
 
     model = XGBClassifier(
         n_estimators=160,
@@ -167,9 +166,9 @@ def train_and_save_model(n_samples: int = 12000) -> dict:
         random_state=42,
         n_jobs=-1,
     )
-    model.fit(X_train_scaled, y_train)
+    model.fit(X_train_arr, y_train)
 
-    y_prob = model.predict_proba(X_test_scaled)[:, 1]
+    y_prob = model.predict_proba(X_test_arr)[:, 1]
     y_pred = (y_prob >= 0.5).astype(int)
 
     metrics = {
@@ -177,6 +176,8 @@ def train_and_save_model(n_samples: int = 12000) -> dict:
         "recall": round(float(recall_score(y_test, y_pred)), 4),
         "f1_score": round(float(f1_score(y_test, y_pred)), 4),
         "roc_auc": round(float(roc_auc_score(y_test, y_prob)), 4),
+        "pr_auc": round(float(average_precision_score(y_test, y_prob)), 4),
+        "data_source": "synthetic",
         "dataset_size": int(len(df)),
         "fraud_rate": round(float(y.mean()), 4),
         "feature_names": FEATURE_NAMES,
@@ -184,7 +185,6 @@ def train_and_save_model(n_samples: int = 12000) -> dict:
     }
 
     joblib.dump(model, MODEL_PATH)
-    joblib.dump(scaler, SCALER_PATH)
     METRICS_PATH.write_text(json.dumps(metrics, indent=2))
 
     logger.info(
@@ -198,8 +198,8 @@ def train_and_save_model(n_samples: int = 12000) -> dict:
 
 
 def ensure_model_artifacts() -> dict:
-    """Train model on startup if fraud_model.joblib or scaler.joblib is missing."""
-    if MODEL_PATH.exists() and SCALER_PATH.exists() and METRICS_PATH.exists():
+    """Train on startup if the model or its metrics file is missing."""
+    if MODEL_PATH.exists() and METRICS_PATH.exists():
         return json.loads(METRICS_PATH.read_text())
     return train_and_save_model()
 

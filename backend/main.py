@@ -1,43 +1,47 @@
-"""SentinelPay AI — FastAPI Hybrid Fraud Detection Server (Layer 1 ML+SHAP + Layer 2 Gemini)."""
+"""SentinelPay AI — FastAPI hybrid fraud detection server (Layer 1 ML+SHAP, Layer 2 Gemini)."""
 
 from __future__ import annotations
 
+import asyncio
+import hmac
 import logging
 import os
 import time
 import uuid
-from collections import deque
+from collections import OrderedDict, defaultdict, deque
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 import joblib
 import numpy as np
 import shap
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from ai_analyst import AIAnalystService
+from assistants import AssistantError, AssistantService
 from schemas import (
+    AIAnalystReport,
+    AlertRequest,
+    AlertResponse,
     AnalysisResponse,
-    CategoryBreakdownItem,
-    DashboardSummaryResponse,
-    InvestigationStatus,
-    InvestigationUpdateRequest,
+    CopilotRequest,
+    CopilotResponse,
     MetricsResponse,
-    RiskClassification,
-    RiskDistribution,
-    SettingsResponse,
-    SettingsUpdateRequest,
+    ScamCheckRequest,
+    ScamCheckResult,
+    SarUpdate,
     ShapContribution,
     TransactionFeatures,
     TransactionInput,
-    TrendPoint,
 )
+from policy import ANALYST_THRESHOLD, layer1_action, resolve_action, status_for
 from simulator import build_simulated_transaction
-from train_model import FEATURE_NAMES, MODEL_PATH, SCALER_PATH, ensure_model_artifacts
+from train_model import FEATURE_NAMES, MODEL_PATH, ensure_model_artifacts
 
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
@@ -56,14 +60,6 @@ FEATURE_LABELS: dict[str, str] = {
     "is_new_device": "New Device Flag",
     "is_international": "Cross-Border Flag",
     "merchant_risk_score": "Merchant Risk Score",
-}
-
-CATEGORY_LABELS: dict[str, str] = {
-    "normal": "Routine Local Payments",
-    "impossible_travel": "Impossible Travel",
-    "card_testing": "Card Testing Burst",
-    "account_takeover": "Account Takeover",
-    "custom": "Custom API Scoring",
 }
 
 
@@ -88,50 +84,35 @@ def _format_feature_value(feature: str, value: float) -> str:
 class FraudEngineState:
     def __init__(self) -> None:
         self.model: Any = None
-        self.scaler: Any = None
         self.explainer: Any = None
         self.metrics: dict[str, Any] = {}
         self.analyst: AIAnalystService | None = None
+        self.assistants: AssistantService | None = None
         self.total_scanned: int = 0
         self.total_flagged: int = 0
         self.cumulative_ml_latency_ms: float = 0.0
-        self.transactions: deque[AnalysisResponse] = deque(maxlen=500)
-        self.tx_index: dict[str, AnalysisResponse] = {}
-        self.challenge_threshold: float = 0.35
-        self.high_risk_threshold: float = 0.65
-        self.auto_trigger_ai: bool = True
+        # Layer 2 results keyed by transaction id (bounded, in-memory, single process)
+        self.sar_results: OrderedDict[str, SarUpdate] = OrderedDict()
+        self.background_tasks: set[asyncio.Task[None]] = set()
+        self.rate_hits: dict[str, deque[float]] = defaultdict(deque)
+        self.llm_hits: dict[str, deque[float]] = defaultdict(deque)
 
     def load(self) -> None:
         self.metrics = ensure_model_artifacts()
         self.model = joblib.load(MODEL_PATH)
-        self.scaler = joblib.load(SCALER_PATH)
         self.explainer = shap.TreeExplainer(self.model)
         self.analyst = AIAnalystService()
+        self.assistants = AssistantService(self.analyst)
 
         # Warm up XGBoost + SHAP C++ kernels so first real call stays sub-50ms
         warmup_vec = np.zeros((1, len(FEATURE_NAMES)), dtype=np.float32)
-        warmup_scaled = self.scaler.transform(warmup_vec)
-        _ = self.model.predict_proba(warmup_scaled)
-        _ = self.explainer.shap_values(warmup_scaled)
+        _ = self.model.predict_proba(warmup_vec)
+        _ = self.explainer.shap_values(warmup_vec)
         logger.info(
-            "SentinelPay AI Engine ready | ROC-AUC=%.4f | Gemini=%s",
+            "SentinelPay Engine ready | ROC-AUC=%.4f | Gemini=%s",
             self.metrics.get("roc_auc", 0.0),
             self.analyst.is_gemini_configured,
         )
-
-    def record_transaction(self, tx: AnalysisResponse) -> None:
-        if len(self.transactions) == self.transactions.maxlen:
-            oldest = self.transactions.pop()
-            self.tx_index.pop(oldest.transaction_id, None)
-        self.transactions.appendleft(tx)
-        self.tx_index[tx.transaction_id] = tx
-
-    def reset_history(self) -> None:
-        self.transactions.clear()
-        self.tx_index.clear()
-        self.total_scanned = 0
-        self.total_flagged = 0
-        self.cumulative_ml_latency_ms = 0.0
 
 
 state = FraudEngineState()
@@ -144,9 +125,9 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(
-    title="SentinelPay AI — Enterprise Hybrid Fraud Intelligence API",
-    version="2.0.0",
-    description="Two-layer real-time fraud scoring (XGBoost + TreeSHAP) and Gemini 2.5 Flash analyst.",
+    title="SentinelPay AI — Hybrid Fraud Detection API",
+    version="1.0.0",
+    description="Two-layer real-time fraud scoring (XGBoost + SHAP) and Gemini 2.5 Flash SAR analyst.",
     lifespan=lifespan,
 )
 
@@ -157,11 +138,59 @@ allowed_origins = [o.strip() for o in allowed_origins_env.split(",") if o.strip(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=allowed_origins + ["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=allowed_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type", "X-API-Key"],
 )
+
+RATE_LIMIT_PER_MIN = int(os.getenv("RATE_LIMIT_PER_MIN", "240"))
+LLM_RATE_LIMIT_PER_MIN = int(os.getenv("LLM_RATE_LIMIT_PER_MIN", "20"))
+API_KEY = (os.getenv("SENTINELPAY_API_KEY") or "").strip()
+MAX_STORED_SAR = 500
+
+
+@app.middleware("http")
+async def rate_limit(request: Request, call_next):
+    """Sliding-window limiter per client IP (in-memory; put a real gateway in front for production)."""
+    if request.method == "OPTIONS" or request.url.path == "/api/health":
+        return await call_next(request)
+    ip = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+    hits = state.rate_hits[ip]
+    while hits and now - hits[0] > 60.0:
+        hits.popleft()
+    if len(hits) >= RATE_LIMIT_PER_MIN:
+        retry = max(1, int(60.0 - (now - hits[0])))
+        return JSONResponse(
+            status_code=429,
+            content={"detail": f"Rate limit of {RATE_LIMIT_PER_MIN} requests/min exceeded."},
+            headers={"Retry-After": str(retry)},
+        )
+    hits.append(now)
+    return await call_next(request)
+
+
+def llm_rate_limit(request: Request) -> None:
+    """Tighter per-IP limit for endpoints that spend Gemini quota."""
+    ip = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+    hits = state.llm_hits[ip]
+    while hits and now - hits[0] > 60.0:
+        hits.popleft()
+    if len(hits) >= LLM_RATE_LIMIT_PER_MIN:
+        raise HTTPException(
+            status_code=429,
+            detail=f"AI features are limited to {LLM_RATE_LIMIT_PER_MIN} requests/min. Try again shortly.",
+            headers={"Retry-After": "30"},
+        )
+    hits.append(now)
+
+
+def require_api_key(x_api_key: str | None = Header(default=None)) -> None:
+    """If SENTINELPAY_API_KEY is set, scoring endpoints require a matching X-API-Key header."""
+    if API_KEY and not hmac.compare_digest(x_api_key or "", API_KEY):
+        raise HTTPException(status_code=401, detail="Missing or invalid X-API-Key")
 
 
 def _extract_shap_vector(raw_shap: Any) -> np.ndarray:
@@ -177,42 +206,21 @@ def _extract_shap_vector(raw_shap: Any) -> np.ndarray:
     return arr.astype(float)
 
 
-def _build_shap_item(idx: int, val: float, raw_val: float, total_abs: float) -> ShapContribution:
-    name = FEATURE_NAMES[idx]
-    return ShapContribution(
-        feature=name,
-        label=FEATURE_LABELS[name],
-        value=raw_val,
-        formatted_value=_format_feature_value(name, raw_val),
-        shap_value=round(float(val), 4),
-        impact_pct=round(abs(float(val)) / total_abs * 100.0, 1),
-        direction="increases_risk" if val >= 0 else "reduces_risk",
-    )
-
-
-def _score_layer_1(
-    tx: TransactionInput,
-) -> tuple[float, float, list[ShapContribution], list[ShapContribution]]:
+def _score_layer_1(tx: TransactionInput) -> tuple[float, float, list[ShapContribution]]:
     """Run Layer 1 XGBoost inference and SHAP feature attribution in <50ms."""
     t0 = time.perf_counter()
 
     raw_values = [float(getattr(tx, name)) for name in FEATURE_NAMES]
     X_vec = np.array([raw_values], dtype=np.float32)
-    X_scaled = state.scaler.transform(X_vec)
 
-    risk_prob = float(state.model.predict_proba(X_scaled)[0, 1])
-    shap_raw = state.explainer.shap_values(X_scaled)
+    risk_prob = float(state.model.predict_proba(X_vec)[0, 1])
+    shap_raw = state.explainer.shap_values(X_vec)
     shap_vec = _extract_shap_vector(shap_raw)
 
     total_abs = float(np.sum(np.abs(shap_vec))) or 1.0
 
+    # Rank risk-increasing contributors first; fall back to largest absolute contributors
     indexed = list(enumerate(shap_vec))
-    all_sorted = sorted(indexed, key=lambda item: abs(item[1]), reverse=True)
-    all_factors = [
-        _build_shap_item(idx, val, raw_values[idx], total_abs)
-        for idx, val in all_sorted
-    ]
-
     positive_sorted = sorted(
         [(idx, val) for idx, val in indexed if val > 0],
         key=lambda item: item[1],
@@ -221,28 +229,57 @@ def _score_layer_1(
     if len(positive_sorted) >= 3:
         top_items = positive_sorted[:3]
     else:
-        top_items = all_sorted[:3]
+        top_items = sorted(indexed, key=lambda item: abs(item[1]), reverse=True)[:3]
 
     top_factors = [
-        _build_shap_item(idx, val, raw_values[idx], total_abs)
+        ShapContribution(
+            feature=FEATURE_NAMES[idx],
+            label=FEATURE_LABELS[FEATURE_NAMES[idx]],
+            value=raw_values[idx],
+            formatted_value=_format_feature_value(FEATURE_NAMES[idx], raw_values[idx]),
+            shap_value=round(float(val), 4),
+            impact_pct=round(abs(float(val)) / total_abs * 100.0, 1),
+            direction="increases_risk" if val >= 0 else "reduces_risk",
+        )
         for idx, val in top_items
     ]
 
     ml_latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-    return round(risk_prob, 4), ml_latency_ms, top_factors, all_factors
+    return round(risk_prob, 4), ml_latency_ms, top_factors
 
 
-def _classify_risk(risk_score: float) -> RiskClassification:
-    if risk_score >= state.high_risk_threshold:
-        return "HIGH_RISK"
-    if risk_score >= state.challenge_threshold:
-        return "ELEVATED_RISK"
-    return "LOW_RISK"
+def _store_sar(update: SarUpdate) -> None:
+    state.sar_results[update.transaction_id] = update
+    while len(state.sar_results) > MAX_STORED_SAR:
+        state.sar_results.popitem(last=False)
+
+
+def _schedule_sar(
+    tx: TransactionInput, risk_score: float, top_shap: list[ShapContribution]
+) -> None:
+    async def _job() -> None:
+        assert state.analyst is not None
+        report: AIAnalystReport = await state.analyst.analyze(tx, risk_score, top_shap)
+        final_action = resolve_action(risk_score, report.recommended_action)
+        _store_sar(
+            SarUpdate(
+                transaction_id=tx.transaction_id or "",
+                ready=True,
+                status=status_for(final_action),
+                recommended_action=final_action,
+                ai_analyst=report.model_copy(update={"recommended_action": final_action}),
+            )
+        )
+
+    task = asyncio.create_task(_job())
+    state.background_tasks.add(task)
+    task.add_done_callback(state.background_tasks.discard)
 
 
 async def _run_hybrid_pipeline(tx: TransactionInput) -> AnalysisResponse:
     total_start = time.perf_counter()
 
+    # Fill optional metadata defaults when direct API calls omit display fields
     default_prev_loc = (
         "prior terminal"
         if tx.distance_from_last_tx_km >= 50
@@ -262,32 +299,25 @@ async def _run_hybrid_pipeline(tx: TransactionInput) -> AnalysisResponse:
         }
     )
 
-    risk_score, ml_latency_ms, top_shap, all_shap = _score_layer_1(enriched_tx)
+    # CPU-bound XGBoost + SHAP runs in a worker thread so the event loop stays free.
+    risk_score, ml_latency_ms, top_shap = await asyncio.to_thread(_score_layer_1, enriched_tx)
 
     assert state.analyst is not None
-    ai_report = await state.analyst.analyze(
-        enriched_tx,
-        risk_score,
-        top_shap,
-        high_risk_threshold=state.high_risk_threshold,
-        challenge_threshold=state.challenge_threshold,
-        auto_trigger_ai=state.auto_trigger_ai,
-    )
+    # The ML score alone fixes a floor decision. The analyst can only escalate it.
+    base_action = layer1_action(risk_score)
+    recommended_action = base_action
+    status = status_for(base_action)
 
-    if risk_score >= state.high_risk_threshold:
-        recommended_action = ai_report.recommended_action
-        if recommended_action == "FREEZE_ACCOUNT":
-            status = "BLOCKED"
-        elif recommended_action == "CHALLENGE_2FA":
-            status = "2FA REQUIRED"
-        else:
-            status = "APPROVED"
-    elif risk_score >= state.challenge_threshold:
-        recommended_action = "CHALLENGE_2FA"
-        status = "2FA REQUIRED"
+    if risk_score < ANALYST_THRESHOLD:
+        ai_report = await state.analyst.analyze(enriched_tx, risk_score, top_shap)
+    elif state.analyst.is_gemini_configured:
+        # Layer 2 runs in the background; the response returns immediately.
+        ai_report = state.analyst.pending_report(base_action)
+        _schedule_sar(enriched_tx, risk_score, top_shap)
     else:
-        recommended_action = "APPROVE"
-        status = "APPROVED"
+        ai_report = await state.analyst.analyze(enriched_tx, risk_score, top_shap)
+        recommended_action = resolve_action(risk_score, ai_report.recommended_action)
+        status = status_for(recommended_action)
 
     state.total_scanned += 1
     state.cumulative_ml_latency_ms += ml_latency_ms
@@ -296,7 +326,7 @@ async def _run_hybrid_pipeline(tx: TransactionInput) -> AnalysisResponse:
 
     total_latency_ms = round((time.perf_counter() - total_start) * 1000.0, 2)
 
-    response = AnalysisResponse(
+    return AnalysisResponse(
         transaction_id=enriched_tx.transaction_id or "",
         user_id=enriched_tx.user_id or "",
         customer_name=enriched_tx.customer_name or "Cardholder Account",
@@ -318,18 +348,13 @@ async def _run_hybrid_pipeline(tx: TransactionInput) -> AnalysisResponse:
         ),
         risk_score=risk_score,
         risk_percentage=int(round(risk_score * 100)),
-        risk_classification=_classify_risk(risk_score),
         status=status,
         recommended_action=recommended_action,
-        investigation_status="UNREVIEWED",
         ml_latency_ms=ml_latency_ms,
         total_latency_ms=total_latency_ms,
         top_shap_factors=top_shap,
-        all_shap_factors=all_shap,
         ai_analyst=ai_report,
     )
-    state.record_transaction(response)
-    return response
 
 
 @app.get("/api/health")
@@ -342,15 +367,19 @@ async def health_check() -> dict[str, Any]:
     }
 
 
-@app.post("/api/analyze", response_model=AnalysisResponse)
+@app.post("/api/analyze", response_model=AnalysisResponse, dependencies=[Depends(require_api_key)])
 async def analyze_transaction(tx: TransactionInput) -> AnalysisResponse:
-    """Score a transaction in <50ms (Layer 1) and run Gemini SAR if risk_score >= threshold (Layer 2)."""
+    """Score a transaction with Layer 1 and return at once; Layer 2 (Gemini SAR) completes in the background."""
     if state.model is None or state.explainer is None:
         raise HTTPException(status_code=503, detail="ML model is still initializing")
     return await _run_hybrid_pipeline(tx)
 
 
-@app.post("/api/simulate/{scenario}", response_model=AnalysisResponse)
+@app.post(
+    "/api/simulate/{scenario}",
+    response_model=AnalysisResponse,
+    dependencies=[Depends(require_api_key)],
+)
 async def simulate_scenario(scenario: str) -> AnalysisResponse:
     """Generate a realistic scenario payload and run it through the hybrid fraud pipeline."""
     if state.model is None or state.explainer is None:
@@ -362,183 +391,16 @@ async def simulate_scenario(scenario: str) -> AnalysisResponse:
     return await _run_hybrid_pipeline(tx)
 
 
-@app.get("/api/transactions", response_model=list[AnalysisResponse])
-async def list_transactions(
-    search: Optional[str] = Query(default=None),
-    prediction: Optional[str] = Query(default=None),
-    investigation_status: Optional[InvestigationStatus] = Query(default=None),
-    limit: int = Query(default=200, ge=1, le=500),
-) -> list[AnalysisResponse]:
-    """Return scored transactions from live session store with optional filters."""
-    items = list(state.transactions)
-    if search:
-        q = search.strip().lower()
-        items = [
-            tx
-            for tx in items
-            if q in tx.transaction_id.lower()
-            or q in tx.customer_name.lower()
-            or q in tx.user_id.lower()
-            or q in tx.merchant.lower()
-            or q in tx.location.lower()
-        ]
-    if prediction and prediction.upper() != "ALL":
-        pred_upper = prediction.upper()
-        items = [tx for tx in items if tx.status.upper() == pred_upper]
-    if investigation_status:
-        items = [tx for tx in items if tx.investigation_status == investigation_status]
-    return items[:limit]
-
-
-@app.patch("/api/transactions/{transaction_id}/investigation", response_model=AnalysisResponse)
-async def update_investigation_status(
-    transaction_id: str,
-    payload: InvestigationUpdateRequest,
-) -> AnalysisResponse:
-    """Record human analyst review decision separately from ML prediction."""
-    tx = state.tx_index.get(transaction_id)
-    if tx is None:
-        raise HTTPException(status_code=404, detail=f"Transaction '{transaction_id}' not found")
-
-    updated = tx.model_copy(
-        update={
-            "investigation_status": payload.investigation_status,
-            "investigation_note": payload.investigation_note,
-            "reviewed_at": datetime.now(timezone.utc).isoformat(),
-        }
+@app.get(
+    "/api/analysis/{transaction_id}/sar",
+    response_model=SarUpdate,
+    dependencies=[Depends(require_api_key)],
+)
+async def get_sar(transaction_id: str) -> SarUpdate:
+    """Poll for the Layer 2 analyst result of a transaction."""
+    return state.sar_results.get(transaction_id) or SarUpdate(
+        transaction_id=transaction_id, ready=False
     )
-    state.tx_index[transaction_id] = updated
-    for idx, existing in enumerate(state.transactions):
-        if existing.transaction_id == transaction_id:
-            state.transactions[idx] = updated
-            break
-    return updated
-
-
-@app.post("/api/transactions/reset")
-async def reset_transactions() -> dict[str, str]:
-    """Clear stored session transactions and live counters."""
-    state.reset_history()
-    return {"status": "reset"}
-
-
-@app.get("/api/dashboard", response_model=DashboardSummaryResponse)
-async def get_dashboard_summary() -> DashboardSummaryResponse:
-    """Compute real-time dashboard KPIs, risk distributions, trends, and category breakdowns."""
-    txs = list(state.transactions)
-
-    blocked_count = sum(1 for t in txs if t.status == "BLOCKED")
-    challenge_count = sum(1 for t in txs if t.status == "2FA REQUIRED")
-    fraudulent_count = blocked_count + challenge_count
-    verified_fraud_count = sum(1 for t in txs if t.investigation_status == "VERIFIED_FRAUD")
-    false_positive_count = sum(1 for t in txs if t.investigation_status == "FALSE_POSITIVE")
-    flagged_value = round(sum(t.features.amount for t in txs if t.status != "APPROVED"), 2)
-
-    low_count = sum(1 for t in txs if t.risk_score < state.challenge_threshold)
-    medium_count = sum(
-        1 for t in txs if state.challenge_threshold <= t.risk_score < state.high_risk_threshold
-    )
-    high_count = sum(1 for t in txs if t.risk_score >= state.high_risk_threshold)
-
-    category_buckets: dict[str, list[AnalysisResponse]] = {}
-    for t in txs:
-        category_buckets.setdefault(t.scenario_tag, []).append(t)
-
-    category_breakdown: list[CategoryBreakdownItem] = []
-    for cat_key, cat_items in category_buckets.items():
-        cat_flagged = sum(1 for i in cat_items if i.status != "APPROVED")
-        cat_amount = round(sum(i.features.amount for i in cat_items), 2)
-        cat_avg_risk = round(sum(i.risk_percentage for i in cat_items) / len(cat_items), 1)
-        category_breakdown.append(
-            CategoryBreakdownItem(
-                category=cat_key,
-                label=CATEGORY_LABELS.get(cat_key, cat_key.replace("_", " ").title()),
-                count=len(cat_items),
-                flagged_count=cat_flagged,
-                total_amount=cat_amount,
-                avg_risk_pct=cat_avg_risk,
-            )
-        )
-    category_breakdown.sort(key=lambda c: c.count, reverse=True)
-
-    trend_source = list(reversed(txs[:30]))
-    fraud_trend = [
-        TrendPoint(
-            transaction_id=t.transaction_id,
-            time=datetime.fromisoformat(t.timestamp.replace("Z", "+00:00")).strftime("%H:%M:%S"),
-            risk_pct=t.risk_percentage,
-            amount=t.features.amount,
-            status=t.status,
-            scenario_tag=t.scenario_tag,
-        )
-        for t in trend_source
-    ]
-
-    recent_suspicious = [t for t in txs if t.status != "APPROVED"][:8]
-    avg_latency = (
-        round(state.cumulative_ml_latency_ms / state.total_scanned, 2)
-        if state.total_scanned > 0
-        else 0.0
-    )
-
-    return DashboardSummaryResponse(
-        total_transactions=state.total_scanned,
-        fraudulent_transactions=fraudulent_count,
-        blocked_count=blocked_count,
-        challenge_count=challenge_count,
-        verified_fraud_count=verified_fraud_count,
-        false_positive_count=false_positive_count,
-        flagged_transaction_value=flagged_value,
-        avg_ml_latency_ms=avg_latency,
-        risk_distribution=RiskDistribution(low=low_count, medium=medium_count, high=high_count),
-        category_breakdown=category_breakdown,
-        fraud_trend=fraud_trend,
-        recent_suspicious=recent_suspicious,
-    )
-
-
-@app.get("/api/settings", response_model=SettingsResponse)
-async def get_settings() -> SettingsResponse:
-    """Return engine threshold configuration and model telemetry."""
-    return SettingsResponse(
-        challenge_threshold=state.challenge_threshold,
-        high_risk_threshold=state.high_risk_threshold,
-        auto_trigger_ai=state.auto_trigger_ai,
-        model_name="XGBoost Classifier + TreeSHAP",
-        gemini_model=state.analyst.model_name if state.analyst else "gemini-2.5-flash",
-        gemini_enabled=state.analyst.is_gemini_configured if state.analyst else False,
-        roc_auc=float(state.metrics.get("roc_auc", 0.0)),
-        precision=float(state.metrics.get("precision", 0.0)),
-        recall=float(state.metrics.get("recall", 0.0)),
-        f1_score=float(state.metrics.get("f1_score", 0.0)),
-        dataset_size=int(state.metrics.get("dataset_size", 0)),
-        trained_at=str(state.metrics.get("trained_at", "")),
-    )
-
-
-@app.patch("/api/settings", response_model=SettingsResponse)
-async def update_settings(payload: SettingsUpdateRequest) -> SettingsResponse:
-    """Update live scoring thresholds and AI trigger settings."""
-    next_challenge = (
-        payload.challenge_threshold
-        if payload.challenge_threshold is not None
-        else state.challenge_threshold
-    )
-    next_high = (
-        payload.high_risk_threshold
-        if payload.high_risk_threshold is not None
-        else state.high_risk_threshold
-    )
-    if next_challenge >= next_high:
-        raise HTTPException(
-            status_code=400,
-            detail="challenge_threshold must be strictly less than high_risk_threshold",
-        )
-    state.challenge_threshold = round(next_challenge, 2)
-    state.high_risk_threshold = round(next_high, 2)
-    if payload.auto_trigger_ai is not None:
-        state.auto_trigger_ai = payload.auto_trigger_ai
-    return await get_settings()
 
 
 @app.get("/api/metrics", response_model=MetricsResponse)
@@ -561,4 +423,45 @@ async def get_metrics() -> MetricsResponse:
         fraud_rate=float(state.metrics.get("fraud_rate", 0.0)),
         gemini_enabled=state.analyst.is_gemini_configured if state.analyst else False,
         trained_at=str(state.metrics.get("trained_at", "")),
+        pr_auc=float(state.metrics.get("pr_auc", 0.0)),
+        data_source=str(state.metrics.get("data_source", "synthetic")),
     )
+
+
+def _assistants() -> AssistantService:
+    if state.assistants is None:
+        raise HTTPException(status_code=503, detail="Service is still starting")
+    return state.assistants
+
+
+@app.post(
+    "/api/scam-check",
+    response_model=ScamCheckResult,
+    dependencies=[Depends(require_api_key), Depends(llm_rate_limit)],
+)
+async def scam_check(req: ScamCheckRequest) -> ScamCheckResult:
+    """Check a pasted message or a screenshot for scam patterns (Gemini multimodal)."""
+    try:
+        return await _assistants().scam_check(req)
+    except AssistantError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+@app.post(
+    "/api/customer-alert",
+    response_model=AlertResponse,
+    dependencies=[Depends(require_api_key), Depends(llm_rate_limit)],
+)
+async def customer_alert(req: AlertRequest) -> AlertResponse:
+    """Write the customer-facing notification for a decision, in the customer's language."""
+    return await _assistants().customer_alert(req)
+
+
+@app.post(
+    "/api/copilot",
+    response_model=CopilotResponse,
+    dependencies=[Depends(require_api_key), Depends(llm_rate_limit)],
+)
+async def copilot(req: CopilotRequest) -> CopilotResponse:
+    """Answer an analyst's question about one payment, grounded in its data."""
+    return await _assistants().copilot(req)

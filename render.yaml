@@ -1,0 +1,28 @@
+# One-click deploy: Render dashboard -> New -> Blueprint -> pick this repo.
+services:
+  - type: web
+    name: sentinelpay-api
+    runtime: docker
+    dockerContext: ./backend
+    dockerfilePath: ./backend/Dockerfile
+    healthCheckPath: /api/health
+    plan: free
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false          # paste your key in the Render dashboard
+      - key: ALLOWED_ORIGINS
+        sync: false          # your frontend URL, e.g. https://sentinelpay.onrender.com
+      - key: RATE_LIMIT_PER_MIN
+        value: "240"
+      - key: LLM_RATE_LIMIT_PER_MIN
+        value: "20"
+
+  - type: web
+    name: sentinelpay
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: VITE_API_BASE_URL
+        sync: false          # your API URL, e.g. https://sentinelpay-api.onrender.com
