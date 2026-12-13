@@ -43,6 +43,7 @@ function pickAutoStreamScenario(): SimulationScenario {
 export function App() {
   const [activeSection, setActiveSection] = useState<NavSection>('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [metrics, setMetrics] = useState<ModelMetrics | null>(null);
@@ -220,13 +221,15 @@ export function App() {
         onSelectSection={setActiveSection}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
         unreviewedAlertsCount={unreviewedAlerts.length}
         metrics={metrics}
       />
 
       <div
         className={`flex min-h-screen flex-col transition-all duration-200 ${
-          sidebarCollapsed ? 'pl-[72px]' : 'pl-64'
+          sidebarCollapsed ? 'md:pl-[72px]' : 'md:pl-64'
         }`}
       >
         <TopNav
@@ -234,13 +237,14 @@ export function App() {
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           onSearchSubmit={() => setActiveSection('transactions')}
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
           health={health}
           avgLatencyMs={metrics?.avg_inference_latency_ms ?? 0}
           alerts={unreviewedAlerts}
           onInspectAlert={openInvestigationForTx}
         />
 
-        <main className="mx-auto w-full max-w-[1480px] flex-1 p-6">
+        <main className="mx-auto w-full max-w-[1480px] flex-1 p-4 sm:p-6">
           {activeSection === 'overview' && (
             <OverviewView
               dashboard={dashboard}

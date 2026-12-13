@@ -110,7 +110,7 @@ export function AIInvestigationView({
   return (
     <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
       {/* Left Queue */}
-      <aside className="fs-card flex h-[660px] flex-col overflow-hidden xl:col-span-4">
+      <aside className="fs-card flex max-h-[420px] flex-col overflow-hidden xl:col-span-4 xl:h-[660px] xl:max-h-none">
         <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
           <div>
             <h2 className="text-sm font-semibold text-white">Investigation Queue</h2>

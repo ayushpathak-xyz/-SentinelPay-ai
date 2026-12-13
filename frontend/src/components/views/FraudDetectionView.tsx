@@ -106,13 +106,12 @@ export function FraudDetectionView({
   };
 
   const featureContributions = result
-    ? (result.all_shap_factors.length > 0
-        ? result.all_shap_factors
-        : result.top_shap_factors
-      ).slice(0, 6)
+    ? result.all_shap_factors.length > 0
+      ? result.all_shap_factors
+      : result.top_shap_factors
     : [];
 
-  const chartData = featureContributions.map((f) => ({
+  const chartData = featureContributions.slice(0, 6).map((f) => ({
     name: f.label,
     impact: Number(f.impact_pct.toFixed(1)),
     shap: f.shap_value,

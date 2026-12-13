@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Bell, CheckCircle2, Search, ShieldAlert, User } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Bell, CheckCircle2, Menu, Search, ShieldAlert, User } from 'lucide-react';
 import { formatINR, formatShortTime } from '../../api';
 import type { HealthStatus, NavSection, TransactionAnalysis } from '../../types';
 
@@ -8,6 +8,7 @@ interface TopNavProps {
   searchQuery: string;
   onSearchChange: (q: string) => void;
   onSearchSubmit: () => void;
+  onOpenMobileMenu: () => void;
   health: HealthStatus | null;
   avgLatencyMs: number;
   alerts: TransactionAnalysis[];
@@ -46,6 +47,7 @@ export function TopNav({
   searchQuery,
   onSearchChange,
   onSearchSubmit,
+  onOpenMobileMenu,
   health,
   avgLatencyMs,
   alerts,
@@ -53,20 +55,41 @@ export function TopNav({
 }: TopNavProps) {
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const menusRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (menusRef.current && !menusRef.current.contains(e.target as Node)) {
+        setNotifOpen(false);
+        setProfileOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   const meta = SECTION_TITLES[activeSection];
   const isModelOnline = Boolean(health?.model_loaded);
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-slate-800/80 bg-[#090D16]/95 px-6 backdrop-blur-md">
-      {/* Page Title */}
-      <div className="min-w-0">
-        <h1 className="truncate text-base font-semibold text-white">{meta.title}</h1>
-        <p className="hidden truncate text-xs text-slate-400 md:block">{meta.subtitle}</p>
+    <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-slate-800/80 bg-[#090D16]/95 px-4 backdrop-blur-md sm:px-6">
+      <div className="flex min-w-0 items-center gap-3">
+        <button
+          type="button"
+          onClick={onOpenMobileMenu}
+          aria-label="Open navigation menu"
+          className="rounded-lg border border-slate-800 bg-[#0F1623] p-2 text-slate-300 hover:text-white md:hidden"
+        >
+          <Menu className="h-4 w-4" />
+        </button>
+
+        <div className="min-w-0">
+          <h1 className="truncate text-base font-semibold text-white">{meta.title}</h1>
+          <p className="hidden truncate text-xs text-slate-400 md:block">{meta.subtitle}</p>
+        </div>
       </div>
 
-      {/* Right Controls: Search, Model Status, Notifications, Profile */}
-      <div className="flex items-center gap-3">
+      <div ref={menusRef} className="flex items-center gap-3">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -80,7 +103,7 @@ export function TopNav({
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Search TXN ID, customer, merchant..."
-            className="w-60 rounded-lg border border-slate-800 bg-[#0F1623] py-1.5 pl-8 pr-3 text-xs text-slate-100 placeholder-slate-500 outline-none transition-colors focus:border-blue-500/60 lg:w-72"
+            className="w-52 rounded-lg border border-slate-800 bg-[#0F1623] py-1.5 pl-8 pr-3 text-xs text-slate-100 placeholder-slate-500 outline-none transition-colors focus:border-blue-500/60 lg:w-72"
           />
         </form>
 
