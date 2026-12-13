@@ -1,309 +1,309 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, ShieldCheck, Sparkles } from 'lucide-react';
-import { analyzeCustomTransaction, fetchMetrics, simulateScenario } from './api';
-import { CustomTxModal } from './components/CustomTxModal';
-import { ExplainabilityDrawer } from './components/ExplainabilityDrawer';
-import { KpiBar } from './components/KpiBar';
-import { RiskTrendChart } from './components/RiskTrendChart';
-import { SimulatorControls } from './components/SimulatorControls';
-import { TransactionFeed } from './components/TransactionFeed';
+import {
+  analyzeCustomTransaction,
+  fetchDashboard,
+  fetchHealth,
+  fetchMetrics,
+  fetchSettings,
+  fetchTransactions,
+  resetSessionTransactions,
+  simulateScenario,
+  updateInvestigationStatus,
+  updateSettings,
+} from './api';
+import { Sidebar } from './components/layout/Sidebar';
+import { TopNav } from './components/layout/TopNav';
+import { AIInvestigationView } from './components/views/AIInvestigationView';
+import { AttackSimulatorView } from './components/views/AttackSimulatorView';
+import { FraudDetectionView } from './components/views/FraudDetectionView';
+import { OverviewView } from './components/views/OverviewView';
+import { SettingsView } from './components/views/SettingsView';
+import { TransactionsView } from './components/views/TransactionsView';
 import type {
   CustomTransactionInput,
+  DashboardSummary,
+  HealthStatus,
+  InvestigationStatus,
   ModelMetrics,
-  RecommendedAction,
+  NavSection,
+  SettingsConfig,
+  SettingsUpdatePayload,
   SimulationScenario,
   TransactionAnalysis,
-  TransactionStatus,
 } from './types';
-
-const MAX_FEED_ITEMS = 60;
 
 function pickAutoStreamScenario(): SimulationScenario {
   const roll = Math.random();
-  if (roll < 0.82) return 'normal';
-  if (roll < 0.89) return 'impossible_travel';
-  if (roll < 0.95) return 'card_testing';
+  if (roll < 0.8) return 'normal';
+  if (roll < 0.87) return 'impossible_travel';
+  if (roll < 0.94) return 'card_testing';
   return 'account_takeover';
 }
 
-function decisionToStatus(decision: RecommendedAction): TransactionStatus {
-  if (decision === 'FREEZE_ACCOUNT') return 'BLOCKED';
-  if (decision === 'CHALLENGE_2FA') return '2FA REQUIRED';
-  return 'APPROVED';
-}
-
 export function App() {
-  const [transactions, setTransactions] = useState<TransactionAnalysis[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [activeSection, setActiveSection] = useState<NavSection>('overview');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  const [health, setHealth] = useState<HealthStatus | null>(null);
   const [metrics, setMetrics] = useState<ModelMetrics | null>(null);
-  const [autoStream, setAutoStream] = useState<boolean>(false);
-  const [isSimulating, setIsSimulating] = useState<boolean>(false);
+  const [dashboard, setDashboard] = useState<DashboardSummary | null>(null);
+  const [transactions, setTransactions] = useState<TransactionAnalysis[]>([]);
+  const [settings, setSettings] = useState<SettingsConfig | null>(null);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedTxId, setSelectedTxId] = useState<string | null>(null);
+
+  const [autoStream, setAutoStream] = useState(false);
+  const [isSimulating, setIsSimulating] = useState(false);
   const [activeScenario, setActiveScenario] = useState<SimulationScenario | null>(null);
-  const [isCustomModalOpen, setIsCustomModalOpen] = useState<boolean>(false);
-  const [analystDecisions, setAnalystDecisions] = useState<Record<string, RecommendedAction>>({});
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isSeedingBatch, setIsSeedingBatch] = useState(false);
 
   const streamInFlightRef = useRef(false);
 
-  const refreshMetrics = useCallback(async () => {
+  const refreshAll = useCallback(async () => {
     try {
-      const data = await fetchMetrics();
-      setMetrics(data);
-      setErrorMessage(null);
+      const [h, m, d, txs, cfg] = await Promise.all([
+        fetchHealth(),
+        fetchMetrics(),
+        fetchDashboard(),
+        fetchTransactions(),
+        fetchSettings(),
+      ]);
+      setHealth(h);
+      setMetrics(m);
+      setDashboard(d);
+      setTransactions(txs);
+      setSettings(cfg);
+      setError(null);
     } catch (err) {
-      setErrorMessage(
+      setError(
         err instanceof Error
           ? err.message
-          : 'Unable to reach SentinelPay backend at http://localhost:8000',
+          : 'Unable to reach FraudShield backend at http://localhost:8000',
       );
+    } finally {
+      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void refreshMetrics();
-  }, [refreshMetrics]);
+    void refreshAll();
+  }, [refreshAll]);
 
-  const appendTransaction = useCallback((tx: TransactionAnalysis, selectNew: boolean) => {
-    setTransactions((prev) => [tx, ...prev].slice(0, MAX_FEED_ITEMS));
-    if (selectNew) {
-      setSelectedId(tx.transaction_id);
-    } else {
-      setSelectedId((curr) => curr ?? tx.transaction_id);
-    }
-  }, []);
+  const handleAnalyzeTransaction = useCallback(
+    async (payload: CustomTransactionInput): Promise<TransactionAnalysis> => {
+      const result = await analyzeCustomTransaction(payload);
+      setSelectedTxId(result.transaction_id);
+      await refreshAll();
+      return result;
+    },
+    [refreshAll],
+  );
 
-  const triggerSingleScenario = useCallback(
-    async (scenario: SimulationScenario, selectResult = true) => {
+  const handleSimulateScenario = useCallback(
+    async (scenario: SimulationScenario) => {
+      setIsSimulating(true);
+      setActiveScenario(scenario);
       try {
-        setIsSimulating(true);
-        setActiveScenario(scenario);
         const result = await simulateScenario(scenario);
-        appendTransaction(result, selectResult);
-        setErrorMessage(null);
-        void refreshMetrics();
+        setSelectedTxId(result.transaction_id);
+        await refreshAll();
       } catch (err) {
-        setErrorMessage(err instanceof Error ? err.message : 'Simulation failed');
+        setError(err instanceof Error ? err.message : 'Simulation failed');
       } finally {
         setIsSimulating(false);
         setActiveScenario(null);
       }
     },
-    [appendTransaction, refreshMetrics],
+    [refreshAll],
   );
 
-  const triggerCardTestingBurst = useCallback(async () => {
+  const handleCardBurst = useCallback(async () => {
+    setIsSimulating(true);
+    setActiveScenario('card_testing');
     try {
-      setIsSimulating(true);
-      setActiveScenario('card_testing');
       for (let i = 0; i < 4; i += 1) {
         const result = await simulateScenario('card_testing');
-        appendTransaction(result, i === 3);
-        if (i < 3) {
-          await new Promise((resolve) => setTimeout(resolve, 110));
-        }
+        if (i === 3) setSelectedTxId(result.transaction_id);
       }
-      setErrorMessage(null);
-      void refreshMetrics();
+      await refreshAll();
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Card testing burst failed');
+      setError(err instanceof Error ? err.message : 'Card testing burst failed');
     } finally {
       setIsSimulating(false);
       setActiveScenario(null);
     }
-  }, [appendTransaction, refreshMetrics]);
+  }, [refreshAll]);
 
-  const handleCustomAnalyze = useCallback(
-    async (payload: CustomTransactionInput) => {
-      try {
-        setIsSimulating(true);
-        const result = await analyzeCustomTransaction(payload);
-        appendTransaction(result, true);
-        setErrorMessage(null);
-        void refreshMetrics();
-      } catch (err) {
-        setErrorMessage(err instanceof Error ? err.message : 'Custom analysis failed');
-      } finally {
-        setIsSimulating(false);
+  const handleRunSampleBatch = useCallback(async () => {
+    setIsSeedingBatch(true);
+    try {
+      const batch: SimulationScenario[] = [
+        'normal',
+        'normal',
+        'impossible_travel',
+        'normal',
+        'card_testing',
+        'account_takeover',
+      ];
+      for (const scenario of batch) {
+        await simulateScenario(scenario);
       }
+      await refreshAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Sample batch failed');
+    } finally {
+      setIsSeedingBatch(false);
+    }
+  }, [refreshAll]);
+
+  const handleUpdateInvestigation = useCallback(
+    async (txId: string, status: InvestigationStatus, note?: string) => {
+      await updateInvestigationStatus(txId, status, note);
+      await refreshAll();
     },
-    [appendTransaction, refreshMetrics],
+    [refreshAll],
   );
 
-  const handleAnalystDecision = useCallback(
-    (transactionId: string, decision: RecommendedAction) => {
-      setAnalystDecisions((prev) => ({ ...prev, [transactionId]: decision }));
-      setTransactions((prev) =>
-        prev.map((tx) =>
-          tx.transaction_id === transactionId
-            ? { ...tx, status: decisionToStatus(decision), recommended_action: decision }
-            : tx,
-        ),
-      );
+  const handleSaveSettings = useCallback(
+    async (payload: SettingsUpdatePayload) => {
+      const updated = await updateSettings(payload);
+      setSettings(updated);
+      await refreshAll();
     },
-    [],
+    [refreshAll],
   );
+
+  const handleResetSession = useCallback(async () => {
+    setAutoStream(false);
+    await resetSessionTransactions();
+    setSelectedTxId(null);
+    await refreshAll();
+  }, [refreshAll]);
 
   useEffect(() => {
     if (!autoStream) return;
-
     const timer = window.setInterval(async () => {
       if (streamInFlightRef.current) return;
       streamInFlightRef.current = true;
       try {
-        const scenario = pickAutoStreamScenario();
-        const result = await simulateScenario(scenario);
-        appendTransaction(result, result.risk_score >= 0.65);
-        setErrorMessage(null);
-        void refreshMetrics();
+        await simulateScenario(pickAutoStreamScenario());
+        await refreshAll();
       } catch (err) {
-        setErrorMessage(err instanceof Error ? err.message : 'Auto-stream error');
+        setError(err instanceof Error ? err.message : 'Auto-stream error');
       } finally {
         streamInFlightRef.current = false;
       }
     }, 1500);
-
     return () => window.clearInterval(timer);
-  }, [autoStream, appendTransaction, refreshMetrics]);
+  }, [autoStream, refreshAll]);
 
-  const selectedTransaction = useMemo(
-    () => transactions.find((t) => t.transaction_id === selectedId) ?? transactions[0] ?? null,
-    [transactions, selectedId],
+  const unreviewedAlerts = useMemo(
+    () =>
+      transactions.filter(
+        (t) => t.status !== 'APPROVED' && t.investigation_status === 'UNREVIEWED',
+      ),
+    [transactions],
   );
 
-  const localStats = useMemo(() => {
-    let blockedAmount = 0;
-    let flaggedCount = 0;
-    let latencySum = 0;
-    for (const tx of transactions) {
-      latencySum += tx.ml_latency_ms;
-      if (tx.status !== 'APPROVED') {
-        flaggedCount += 1;
-        blockedAmount += tx.features.amount;
-      }
-    }
-    const localAvgLatency = transactions.length > 0 ? latencySum / transactions.length : 0;
-    return {
-      blockedAmount,
-      flaggedCount,
-      localAvgLatency,
-    };
-  }, [transactions]);
-
-  const totalScanned = metrics?.total_scanned ?? transactions.length;
-  const totalFlagged = metrics?.total_flagged ?? localStats.flaggedCount;
-  const avgLatencyMs =
-    metrics && metrics.avg_inference_latency_ms > 0
-      ? metrics.avg_inference_latency_ms
-      : localStats.localAvgLatency;
+  const openInvestigationForTx = useCallback((tx: TransactionAnalysis) => {
+    setSelectedTxId(tx.transaction_id);
+    setActiveSection('ai-investigation');
+  }, []);
 
   return (
-    <div className="min-h-screen text-slate-100">
-      {/* Top SOC Header */}
-      <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-[#060A14]/85 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-cyan-400/40 bg-gradient-to-br from-cyan-500/20 to-indigo-500/20 text-cyan-300 shadow-glow">
-              <ShieldCheck className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-base font-bold tracking-tight text-white sm:text-lg">
-                  SentinelPay AI
-                </h1>
-                <span className="rounded-md border border-cyan-400/30 bg-cyan-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-cyan-300">
-                  PS14 · HYBRID SOC
-                </span>
-              </div>
-              <p className="text-xs text-slate-400">
-                Sub-50ms XGBoost + TreeSHAP Engine &amp; Human-in-the-Loop Gemini SAR Copilot
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 font-mono text-[11px] text-emerald-300">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-              Layer 1: XGBoost + TreeSHAP
-            </span>
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[11px] ${
-                metrics?.gemini_enabled
-                  ? 'border-indigo-400/40 bg-indigo-500/15 text-indigo-200'
-                  : 'border-amber-500/30 bg-amber-500/10 text-amber-200'
-              }`}
-            >
-              <Sparkles className="h-3 w-3" />
-              {metrics?.gemini_enabled
-                ? 'Layer 2: Gemini 2.5 Flash Active'
-                : 'Layer 2: Gemini + Fallback Ready'}
-            </span>
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto flex max-w-[1600px] flex-col gap-4 px-4 py-4 sm:px-6">
-        {errorMessage && (
-          <div className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-950/30 px-4 py-2.5 text-xs text-rose-200">
-            <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
-            <span>{errorMessage}</span>
-          </div>
-        )}
-
-        {/* 1. Top KPI Bar */}
-        <KpiBar
-          totalScanned={totalScanned}
-          flaggedCount={totalFlagged}
-          fraudBlockedAmount={localStats.blockedAmount}
-          avgLatencyMs={avgLatencyMs}
-          metrics={metrics}
-        />
-
-        {/* 2. Live Demo Attack Simulator Control Panel */}
-        <SimulatorControls
-          autoStream={autoStream}
-          onToggleAutoStream={() => setAutoStream((prev) => !prev)}
-          isSimulating={isSimulating}
-          activeScenario={activeScenario}
-          onSimulateNormal={() => void triggerSingleScenario('normal')}
-          onSimulateImpossibleTravel={() => void triggerSingleScenario('impossible_travel')}
-          onSimulateCardTestingBurst={() => void triggerCardTestingBurst()}
-          onSimulateAccountTakeover={() => void triggerSingleScenario('account_takeover')}
-          onOpenCustomModal={() => setIsCustomModalOpen(true)}
-          onClearFeed={() => {
-            setTransactions([]);
-            setSelectedId(null);
-            setAnalystDecisions({});
-          }}
-        />
-
-        {/* 3 & 4. Real-Time Transaction Feed + AI Analyst & SHAP Drawer */}
-        <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-          <div className="xl:col-span-7">
-            <TransactionFeed
-              transactions={transactions}
-              selectedId={selectedTransaction?.transaction_id ?? null}
-              onSelect={(tx) => setSelectedId(tx.transaction_id)}
-            />
-          </div>
-          <div className="xl:col-span-5">
-            <ExplainabilityDrawer
-              transaction={selectedTransaction}
-              analystDecisions={analystDecisions}
-              onAnalystDecision={handleAnalystDecision}
-            />
-          </div>
-        </section>
-
-        {/* 5. Real-Time Risk Trend Chart */}
-        <RiskTrendChart transactions={transactions} />
-      </main>
-
-      <CustomTxModal
-        isOpen={isCustomModalOpen}
-        onClose={() => setIsCustomModalOpen(false)}
-        onSubmit={handleCustomAnalyze}
-        isSubmitting={isSimulating}
+    <div className="min-h-screen bg-[#090D16] text-slate-100">
+      <Sidebar
+        activeSection={activeSection}
+        onSelectSection={setActiveSection}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+        unreviewedAlertsCount={unreviewedAlerts.length}
+        metrics={metrics}
       />
+
+      <div
+        className={`flex min-h-screen flex-col transition-all duration-200 ${
+          sidebarCollapsed ? 'pl-[72px]' : 'pl-64'
+        }`}
+      >
+        <TopNav
+          activeSection={activeSection}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          onSearchSubmit={() => setActiveSection('transactions')}
+          health={health}
+          avgLatencyMs={metrics?.avg_inference_latency_ms ?? 0}
+          alerts={unreviewedAlerts}
+          onInspectAlert={openInvestigationForTx}
+        />
+
+        <main className="mx-auto w-full max-w-[1480px] flex-1 p-6">
+          {activeSection === 'overview' && (
+            <OverviewView
+              dashboard={dashboard}
+              metrics={metrics}
+              loading={loading}
+              error={error}
+              isSeeding={isSeedingBatch}
+              onRetry={() => void refreshAll()}
+              onRunSampleBatch={() => void handleRunSampleBatch()}
+              onInspectTransaction={openInvestigationForTx}
+              onNavigateTransactions={() => setActiveSection('transactions')}
+            />
+          )}
+
+          {activeSection === 'transactions' && (
+            <TransactionsView
+              transactions={transactions}
+              loading={loading}
+              searchQuery={searchQuery}
+              onSearchChange={setSearchQuery}
+              onUpdateInvestigation={handleUpdateInvestigation}
+              onInspectTransaction={openInvestigationForTx}
+            />
+          )}
+
+          {activeSection === 'fraud-detection' && (
+            <FraudDetectionView
+              onAnalyze={handleAnalyzeTransaction}
+              onOpenInvestigation={openInvestigationForTx}
+            />
+          )}
+
+          {activeSection === 'attack-simulator' && (
+            <AttackSimulatorView
+              autoStream={autoStream}
+              onToggleAutoStream={() => setAutoStream((prev) => !prev)}
+              isSimulating={isSimulating}
+              activeScenario={activeScenario}
+              simulatedHistory={transactions}
+              onTriggerScenario={handleSimulateScenario}
+              onTriggerCardBurst={handleCardBurst}
+              onInspectTransaction={openInvestigationForTx}
+            />
+          )}
+
+          {activeSection === 'ai-investigation' && (
+            <AIInvestigationView
+              transactions={transactions}
+              selectedTxId={selectedTxId}
+              onSelectTx={setSelectedTxId}
+              onUpdateInvestigation={handleUpdateInvestigation}
+            />
+          )}
+
+          {activeSection === 'settings' && (
+            <SettingsView
+              settings={settings}
+              onSaveSettings={handleSaveSettings}
+              onResetSession={handleResetSession}
+            />
+          )}
+        </main>
+      </div>
     </div>
   );
 }

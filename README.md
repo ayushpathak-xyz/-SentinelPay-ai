@@ -1,31 +1,26 @@
-# SentinelPay AI — Real-Time Hybrid Fraud Detection SOC (PS14)
+# FRAUDSHIELD AI — Enterprise Fraud Intelligence Platform (PS14)
 
-> Solving the **speed-vs-explainability tradeoff** in modern Indian digital payments (UPI, Cards, NetBanking) by pairing sub-50ms tabular ML + TreeSHAP attribution with an asynchronous Gemini 2.5 Flash Compliance Analyst.
+> Enterprise real-time hybrid fraud detection platform solving the **speed-vs-explainability tradeoff** in digital payments by pairing a sub-50ms XGBoost + TreeSHAP scoring engine with an asynchronous Gemini 2.5 Flash Compliance Analyst.
 
-## Why SentinelPay AI?
-
-Traditional rule engines flood analysts with false positives, while pure LLM pipelines are too slow for millisecond payment authorization. **SentinelPay AI** separates the hot path from deep compliance reasoning:
+## Architecture
 
 ```mermaid
 flowchart LR
     A["Incoming Payment (UPI / Card)"] --> B["Layer 1: XGBoost + TreeSHAP (<50ms)"]
-    B -->|"Risk < 35%"| C["APPROVED · Immediate Settlement"]
-    B -->|"35% ≤ Risk < 65%"| D["2FA REQUIRED · Step-Up Challenge"]
+    B -->|"Risk < 35%"| C["APPROVED · Low Risk"]
+    B -->|"35% ≤ Risk < 65%"| D["2FA REQUIRED · Elevated Risk"]
     B -->|"Risk ≥ 65%"| E["Layer 2: Gemini 2.5 Flash SAR Analyst"]
-    E --> F["2-Sentence Plain-English SAR + Action"]
+    E --> F["AI Investigation Desk · Human Review & Verdict"]
 ```
 
-## Key Capabilities
+## Platform Modules
 
-- **Layer 1 — Sub-50ms ML Scoring Engine (`/backend`)**:
-  - Trained `XGBClassifier` on 12,000 synthetic payment events covering normal traffic, impossible geo-travel, rapid micro-transaction card testing, and international account takeovers (`ROC-AUC: 96.03%`).
-  - Real-time `shap.TreeExplainer` extraction surfaces the top 3 risk drivers for every single transaction.
-- **Layer 2 — Explainable AI Compliance Copilot (`/backend/ai_analyst.py`)**:
-  - Triggers asynchronously via `google-genai` (`gemini-2.5-flash`) **only** when `risk_score >= 0.65`, generating a concise 2-sentence Suspicious Activity Report (SAR) and action recommendation (`APPROVE`, `CHALLENGE_2FA`, `FREEZE_ACCOUNT`), with a deterministic rule-based fallback if `GEMINI_API_KEY` is omitted.
-- **Interactive FinTech SOC Dashboard (`/frontend`)**:
-  - **Live KPI Telemetry**: Total Scanned, Fraud Blocked (`₹`), Avg ML Latency (`ms`), Model ROC-AUC.
-  - **Attack Simulator & Custom Sandbox**: Auto-Stream Traffic (`1 tx / 1.5s`), 4 instant attack buttons, and an interactive `Custom Tx` modal calling `POST /api/analyze`.
-  - **Human-in-the-Loop Inspector**: Filterable transaction feed with customer personas, horizontal SHAP attribution chart, Gemini SAR summary card, analyst override controls (`Confirm Freeze` / `Send 2FA` / `Mark Safe`), and a live 25-transaction risk trend chart.
+1. **Overview**: Real-time KPI telemetry (`Total Transactions`, `Fraudulent Transactions`, `Flagged Value`, `Latency & ROC-AUC`), Risk Distribution, Fraud Trend Visualization, Risk Category Breakdown, and Recent Suspicious Transactions.
+2. **Transactions**: Searchable & filterable transaction ledger (`Transaction ID`, `Amount`, `Timestamp`, `Prediction`, `Risk Score`, `Investigation Status`).
+3. **Fraud Detection**: Live scoring workbench connected to `POST /api/analyze` displaying Fraud Probability, Risk Score, Risk Classification, Prediction Explanation, and TreeSHAP Feature Contributions.
+4. **Attack Simulator**: Traffic streaming (`1.5s`) and scenario injection (`Normal`, `Impossible Travel`, `Card Testing Burst 4x`, `Account Takeover`) with side-by-side prediction comparison.
+5. **AI Investigation**: Evidence-based SAR inspection separating **Automated Model Predictions** from **Human Verified Fraud** verdicts (`Verified Fraud`, `False Positive`, `Under Review`).
+6. **Settings**: Live threshold configuration (`Step-Up 2FA` & `High-Risk AI Trigger`), model diagnostics, and session history reset.
 
 ## Quick Start
 

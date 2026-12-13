@@ -38,17 +38,25 @@ class AIAnalystService:
         tx: TransactionInput,
         risk_score: float,
         top_shap: list[ShapContribution],
+        high_risk_threshold: float = 0.65,
+        challenge_threshold: float = 0.35,
+        auto_trigger_ai: bool = True,
     ) -> AIAnalystReport:
-        """Run Layer 2 SAR analysis when risk_score >= 0.65."""
-        if risk_score < 0.65:
-            action: Literal["APPROVE", "CHALLENGE_2FA", "FREEZE_ACCOUNT"] = (
-                "CHALLENGE_2FA" if risk_score >= 0.35 else "APPROVE"
-            )
-            summary = (
-                "Moderate anomaly signals detected; step-up 2FA verification recommended before settlement."
-                if action == "CHALLENGE_2FA"
-                else "Transaction behavioral profile matches baseline user activity with negligible fraud risk."
-            )
+        """Run Layer 2 SAR analysis when risk_score >= high_risk_threshold."""
+        if risk_score < high_risk_threshold or not auto_trigger_ai:
+            action: Literal["APPROVE", "CHALLENGE_2FA", "FREEZE_ACCOUNT"]
+            if risk_score >= high_risk_threshold:
+                action = "FREEZE_ACCOUNT"
+                summary = (
+                    "High-risk threshold exceeded; automatic account freeze applied "
+                    "while asynchronous AI explanation is disabled in settings."
+                )
+            elif risk_score >= challenge_threshold:
+                action = "CHALLENGE_2FA"
+                summary = "Moderate anomaly signals detected; step-up 2FA verification recommended before settlement."
+            else:
+                action = "APPROVE"
+                summary = "Transaction behavioral profile matches baseline user activity with negligible fraud risk."
             return AIAnalystReport(
                 triggered=False,
                 source="skipped",

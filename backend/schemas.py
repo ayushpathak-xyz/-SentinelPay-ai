@@ -1,9 +1,17 @@
-"""Pydantic schemas for SentinelPay AI requests and responses."""
+"""Pydantic schemas for FraudShield AI requests and responses."""
 
 from __future__ import annotations
 
 from typing import Literal, Optional
 from pydantic import BaseModel, Field
+
+InvestigationStatus = Literal[
+    "UNREVIEWED",
+    "UNDER_REVIEW",
+    "VERIFIED_FRAUD",
+    "FALSE_POSITIVE",
+]
+RiskClassification = Literal["LOW_RISK", "ELEVATED_RISK", "HIGH_RISK"]
 
 
 class TransactionFeatures(BaseModel):
@@ -60,12 +68,82 @@ class AnalysisResponse(BaseModel):
     features: TransactionFeatures
     risk_score: float
     risk_percentage: int
+    risk_classification: RiskClassification = "LOW_RISK"
     status: Literal["APPROVED", "2FA REQUIRED", "BLOCKED"]
     recommended_action: Literal["APPROVE", "CHALLENGE_2FA", "FREEZE_ACCOUNT"]
+    investigation_status: InvestigationStatus = "UNREVIEWED"
+    investigation_note: Optional[str] = None
+    reviewed_at: Optional[str] = None
     ml_latency_ms: float
     total_latency_ms: float
     top_shap_factors: list[ShapContribution]
+    all_shap_factors: list[ShapContribution] = Field(default_factory=list)
     ai_analyst: AIAnalystReport
+
+
+class InvestigationUpdateRequest(BaseModel):
+    investigation_status: InvestigationStatus
+    investigation_note: Optional[str] = Field(default=None, max_length=500)
+
+
+class RiskDistribution(BaseModel):
+    low: int
+    medium: int
+    high: int
+
+
+class CategoryBreakdownItem(BaseModel):
+    category: str
+    label: str
+    count: int
+    flagged_count: int
+    total_amount: float
+    avg_risk_pct: float
+
+
+class TrendPoint(BaseModel):
+    transaction_id: str
+    time: str
+    risk_pct: int
+    amount: float
+    status: str
+    scenario_tag: str
+
+
+class DashboardSummaryResponse(BaseModel):
+    total_transactions: int
+    fraudulent_transactions: int
+    blocked_count: int
+    challenge_count: int
+    verified_fraud_count: int
+    false_positive_count: int
+    flagged_transaction_value: float
+    avg_ml_latency_ms: float
+    risk_distribution: RiskDistribution
+    category_breakdown: list[CategoryBreakdownItem]
+    fraud_trend: list[TrendPoint]
+    recent_suspicious: list[AnalysisResponse]
+
+
+class SettingsResponse(BaseModel):
+    challenge_threshold: float
+    high_risk_threshold: float
+    auto_trigger_ai: bool
+    model_name: str
+    gemini_model: str
+    gemini_enabled: bool
+    roc_auc: float
+    precision: float
+    recall: float
+    f1_score: float
+    dataset_size: int
+    trained_at: str
+
+
+class SettingsUpdateRequest(BaseModel):
+    challenge_threshold: Optional[float] = Field(default=None, ge=0.1, le=0.6)
+    high_risk_threshold: Optional[float] = Field(default=None, ge=0.45, le=0.95)
+    auto_trigger_ai: Optional[bool] = None
 
 
 class MetricsResponse(BaseModel):
