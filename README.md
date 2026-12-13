@@ -1,4 +1,4 @@
-# FRAUDSHIELD AI — Enterprise Fraud Intelligence Platform (PS14)
+# SentinelPay AI — Enterprise Fraud Intelligence Platform (PS14)
 
 > Enterprise real-time hybrid fraud detection platform solving the **speed-vs-explainability tradeoff** in digital payments by pairing a sub-50ms XGBoost + TreeSHAP scoring engine with an asynchronous Gemini 2.5 Flash Compliance Analyst.
 

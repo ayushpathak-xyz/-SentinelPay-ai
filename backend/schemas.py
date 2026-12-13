@@ -1,4 +1,4 @@
-"""Pydantic schemas for FraudShield AI requests and responses."""
+"""Pydantic schemas for SentinelPay AI requests and responses."""
 
 from __future__ import annotations
 

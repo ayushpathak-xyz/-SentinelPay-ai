@@ -82,7 +82,7 @@ export function App() {
       setError(
         err instanceof Error
           ? err.message
-          : 'Unable to reach FraudShield backend at http://localhost:8000',
+          : 'Unable to reach SentinelPay AI backend at http://localhost:8000',
       );
     } finally {
       setLoading(false);

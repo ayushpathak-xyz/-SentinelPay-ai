@@ -1,4 +1,4 @@
-"""FraudShield AI — FastAPI Hybrid Fraud Detection Server (Layer 1 ML+SHAP + Layer 2 Gemini)."""
+"""SentinelPay AI — FastAPI Hybrid Fraud Detection Server (Layer 1 ML+SHAP + Layer 2 Gemini)."""
 
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s - %(message)s",
 )
-logger = logging.getLogger("fraudshield.api")
+logger = logging.getLogger("sentinelpay.api")
 
 FEATURE_LABELS: dict[str, str] = {
     "amount": "Transaction Amount",
@@ -114,7 +114,7 @@ class FraudEngineState:
         _ = self.model.predict_proba(warmup_scaled)
         _ = self.explainer.shap_values(warmup_scaled)
         logger.info(
-            "FraudShield AI Engine ready | ROC-AUC=%.4f | Gemini=%s",
+            "SentinelPay AI Engine ready | ROC-AUC=%.4f | Gemini=%s",
             self.metrics.get("roc_auc", 0.0),
             self.analyst.is_gemini_configured,
         )
@@ -144,7 +144,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(
-    title="FraudShield AI — Enterprise Hybrid Fraud Intelligence API",
+    title="SentinelPay AI — Enterprise Hybrid Fraud Intelligence API",
     version="2.0.0",
     description="Two-layer real-time fraud scoring (XGBoost + TreeSHAP) and Gemini 2.5 Flash analyst.",
     lifespan=lifespan,
@@ -336,7 +336,7 @@ async def _run_hybrid_pipeline(tx: TransactionInput) -> AnalysisResponse:
 async def health_check() -> dict[str, Any]:
     return {
         "status": "ok",
-        "service": "FraudShield AI",
+        "service": "SentinelPay AI",
         "model_loaded": state.model is not None,
         "gemini_enabled": state.analyst.is_gemini_configured if state.analyst else False,
     }

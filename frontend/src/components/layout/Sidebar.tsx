@@ -69,7 +69,7 @@ export function Sidebar({
             {(!collapsed || mobileOpen) && (
               <div className="min-w-0">
                 <div className="truncate text-sm font-bold tracking-tight text-white">
-                  FRAUDSHIELD AI
+                  SentinelPay AI
                 </div>
                 <div className="truncate text-[11px] font-medium text-slate-400">
                   Enterprise Risk Suite
