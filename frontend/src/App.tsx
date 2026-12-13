@@ -215,7 +215,7 @@ export function App() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-[#090D16] text-slate-100">
+    <div className="min-h-screen text-slate-100">
       <Sidebar
         activeSection={activeSection}
         onSelectSection={setActiveSection}

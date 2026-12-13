@@ -149,28 +149,26 @@ export function Sidebar({
 
         {/* Model Health Footer */}
         {(!collapsed || mobileOpen) && (
-          <div className="border-t border-slate-800/80 p-3.5">
-            <div className="rounded-lg border border-slate-800 bg-[#11192A] p-3">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="font-medium text-slate-400">ML Engine</span>
-                <span className="inline-flex items-center gap-1 font-medium text-emerald-400">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                  Active
-                </span>
-              </div>
-              <div className="mt-1.5 flex items-baseline justify-between">
-                <span className="text-xs font-semibold text-slate-200">
-                  XGBoost + SHAP
-                </span>
-                <span className="font-mono text-xs text-blue-400">
-                  {metrics ? `${(metrics.roc_auc * 100).toFixed(2)}% AUC` : '--'}
-                </span>
-              </div>
-              <div className="mt-1 text-[11px] text-slate-500">
-                {metrics?.gemini_enabled
-                  ? 'Gemini 2.5 Flash Connected'
-                  : 'SAR Fallback Ready'}
-              </div>
+          <div className="border-t border-white/[0.06] px-4 py-3.5">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="font-medium text-slate-400">ML Engine</span>
+              <span className="inline-flex items-center gap-1 font-medium text-emerald-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                Active
+              </span>
+            </div>
+            <div className="mt-1.5 flex items-baseline justify-between">
+              <span className="text-xs font-semibold text-slate-200">
+                XGBoost + SHAP
+              </span>
+              <span className="font-mono text-xs text-blue-400">
+                {metrics ? `${(metrics.roc_auc * 100).toFixed(2)}% AUC` : '--'}
+              </span>
+            </div>
+            <div className="mt-1 text-[11px] text-slate-500">
+              {metrics?.gemini_enabled
+                ? 'Gemini 2.5 Flash Connected'
+                : 'SAR Fallback Ready'}
             </div>
           </div>
         )}

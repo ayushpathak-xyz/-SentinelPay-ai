@@ -13,6 +13,7 @@ export function SettingsView({
   onSaveSettings,
   onResetSession,
 }: SettingsViewProps) {
+  const [tab, setTab] = useState<'policy' | 'diagnostics'>('policy');
   const [challengeThreshold, setChallengeThreshold] = useState(0.35);
   const [highRiskThreshold, setHighRiskThreshold] = useState(0.65);
   const [autoTriggerAi, setAutoTriggerAi] = useState(true);
@@ -52,25 +53,53 @@ export function SettingsView({
   };
 
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-      {/* Scoring Policy Configuration */}
-      <section className="fs-card p-5 lg:col-span-7">
-        <div className="flex items-center gap-2.5 border-b border-slate-800 pb-3.5">
-          <div className="rounded-lg bg-blue-500/15 p-2 text-blue-400">
-            <Sliders className="h-4 w-4" />
-          </div>
+    <div className="animate-view-enter space-y-7">
+      {/* Pill Switcher */}
+      <div className="border-b border-white/[0.07] pb-5">
+        <div className="inline-flex items-center gap-1 rounded-full border border-white/[0.07] bg-white/[0.02] p-1">
+          <button
+            type="button"
+            onClick={() => setTab('policy')}
+            className={`inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-medium transition-all ${
+              tab === 'policy'
+                ? 'bg-blue-600 text-white'
+                : 'text-slate-400 hover:text-slate-100'
+            }`}
+          >
+            <Sliders className="h-3.5 w-3.5" />
+            Scoring Policy
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTab('diagnostics')}
+            className={`inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-medium transition-all ${
+              tab === 'diagnostics'
+                ? 'bg-blue-600 text-white'
+                : 'text-slate-400 hover:text-slate-100'
+            }`}
+          >
+            <Cpu className="h-3.5 w-3.5" />
+            Model Diagnostics
+          </button>
+        </div>
+      </div>
+
+      {tab === 'policy' && (
+        <form
+          onSubmit={handleSave}
+          className="animate-panel-fade max-w-2xl space-y-6 text-xs"
+        >
           <div>
-            <h2 className="text-sm font-semibold text-white">
+            <h2 className="text-base font-semibold text-white">
               Risk Thresholds &amp; AI Routing Policy
             </h2>
-            <p className="text-xs text-slate-400">
-              Live parameters governing Layer 1 decisions and Layer 2 Gemini invocation
+            <p className="mt-0.5 text-xs text-slate-400">
+              Live parameters governing Layer 1 decisions and Layer 2 Gemini SAR invocation
             </p>
           </div>
-        </div>
 
-        <form onSubmit={handleSave} className="mt-5 space-y-5 text-xs">
-          <div>
+          <div className="space-y-2">
             <div className="flex items-center justify-between">
               <label htmlFor="challenge-range" className="font-medium text-slate-200">
                 Step-Up 2FA Challenge Threshold
@@ -87,14 +116,14 @@ export function SettingsView({
               step={0.05}
               value={challengeThreshold}
               onChange={(e) => setChallengeThreshold(Number(e.target.value))}
-              className="mt-2 w-full accent-blue-600"
+              className="w-full accent-blue-600"
             />
-            <p className="mt-1 text-[11px] text-slate-400">
+            <p className="text-[11px] text-slate-400">
               Transactions at or above this score trigger a biometric 2FA step-up challenge.
             </p>
           </div>
 
-          <div>
+          <div className="space-y-2">
             <div className="flex items-center justify-between">
               <label htmlFor="highrisk-range" className="font-medium text-slate-200">
                 High-Risk Block &amp; Gemini SAR Trigger Threshold
@@ -111,14 +140,14 @@ export function SettingsView({
               step={0.05}
               value={highRiskThreshold}
               onChange={(e) => setHighRiskThreshold(Number(e.target.value))}
-              className="mt-2 w-full accent-blue-600"
+              className="w-full accent-blue-600"
             />
-            <p className="mt-1 text-[11px] text-slate-400">
+            <p className="text-[11px] text-slate-400">
               Transactions at or above this threshold trigger asynchronous Layer 2 SAR analysis.
             </p>
           </div>
 
-          <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-800 bg-[#141D2F]/60 p-3.5">
+          <label className="flex cursor-pointer items-center justify-between border-y border-white/[0.07] py-4">
             <div>
               <div className="font-medium text-slate-200">
                 Auto-Trigger Layer 2 AI Analyst
@@ -136,23 +165,23 @@ export function SettingsView({
           </label>
 
           {error && (
-            <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-red-300">
+            <div className="rounded-xl bg-red-500/10 px-3.5 py-2.5 text-red-300">
               {error}
             </div>
           )}
 
           {savedNotice && (
-            <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-emerald-300">
+            <div className="flex items-center gap-2 rounded-xl bg-emerald-500/10 px-3.5 py-2.5 text-emerald-300">
               <CheckCircle2 className="h-4 w-4" />
               <span>Scoring thresholds saved to backend engine.</span>
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
             <button
               type="button"
               onClick={() => void onResetSession()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#141D2F] px-3.5 py-2 text-xs font-medium text-slate-300 transition-colors hover:border-red-500/40 hover:text-red-300"
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/10 px-4 py-2 text-xs font-medium text-slate-300 transition-colors hover:border-red-500/40 hover:text-red-300"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Reset Session History
@@ -161,65 +190,63 @@ export function SettingsView({
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-500 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-full bg-blue-600 px-5 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-500 disabled:opacity-50"
             >
               <Save className="h-3.5 w-3.5" />
               {saving ? 'Saving...' : 'Save Policy'}
             </button>
           </div>
         </form>
-      </section>
+      )}
 
-      {/* Model Diagnostics */}
-      <section className="fs-card p-5 lg:col-span-5">
-        <div className="flex items-center gap-2.5 border-b border-slate-800 pb-3.5">
-          <div className="rounded-lg bg-emerald-500/15 p-2 text-emerald-400">
-            <Cpu className="h-4 w-4" />
-          </div>
+      {tab === 'diagnostics' && (
+        <section className="animate-panel-fade max-w-2xl space-y-4">
           <div>
-            <h2 className="text-sm font-semibold text-white">
+            <h2 className="text-base font-semibold text-white">
               ML &amp; AI Engine Diagnostics
             </h2>
-            <p className="text-xs text-slate-400">Live model evaluation telemetry</p>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Live model evaluation telemetry from trained artifacts
+            </p>
           </div>
-        </div>
 
-        <dl className="mt-4 space-y-3 text-xs">
-          <div className="flex items-center justify-between border-b border-slate-800/60 pb-2">
-            <dt className="text-slate-400">Layer 1 Classifier</dt>
-            <dd className="font-medium text-slate-100">
-              {settings?.model_name ?? 'XGBoost Classifier + TreeSHAP'}
-            </dd>
-          </div>
-          <div className="flex items-center justify-between border-b border-slate-800/60 pb-2">
-            <dt className="text-slate-400">ROC-AUC Score</dt>
-            <dd className="font-mono font-semibold text-blue-400">
-              {settings ? `${(settings.roc_auc * 100).toFixed(2)}%` : '--'}
-            </dd>
-          </div>
-          <div className="flex items-center justify-between border-b border-slate-800/60 pb-2">
-            <dt className="text-slate-400">Precision / Recall / F1</dt>
-            <dd className="font-mono text-slate-200">
-              {settings
-                ? `${(settings.precision * 100).toFixed(1)}% · ${(settings.recall * 100).toFixed(1)}% · ${(settings.f1_score * 100).toFixed(1)}%`
-                : '--'}
-            </dd>
-          </div>
-          <div className="flex items-center justify-between border-b border-slate-800/60 pb-2">
-            <dt className="text-slate-400">Training Corpus</dt>
-            <dd className="font-mono text-slate-200">
-              {settings ? `${settings.dataset_size.toLocaleString('en-IN')} rows` : '--'}
-            </dd>
-          </div>
-          <div className="flex items-center justify-between border-b border-slate-800/60 pb-2">
-            <dt className="text-slate-400">Layer 2 AI Analyst</dt>
-            <dd className="font-mono text-slate-200">
-              {settings?.gemini_model ?? 'gemini-2.5-flash'} (
-              {settings?.gemini_enabled ? 'API Key Active' : 'Fallback Active'})
-            </dd>
-          </div>
-        </dl>
-      </section>
+          <dl className="divide-y divide-white/[0.06] border-y border-white/[0.06] text-xs">
+            <div className="flex items-center justify-between py-3.5">
+              <dt className="text-slate-400">Layer 1 Classifier</dt>
+              <dd className="font-medium text-white">
+                {settings?.model_name ?? 'XGBoost Classifier + TreeSHAP'}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between py-3.5">
+              <dt className="text-slate-400">ROC-AUC Score</dt>
+              <dd className="font-mono font-semibold text-blue-400">
+                {settings ? `${(settings.roc_auc * 100).toFixed(2)}%` : '--'}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between py-3.5">
+              <dt className="text-slate-400">Precision / Recall / F1</dt>
+              <dd className="font-mono text-slate-200">
+                {settings
+                  ? `${(settings.precision * 100).toFixed(1)}% · ${(settings.recall * 100).toFixed(1)}% · ${(settings.f1_score * 100).toFixed(1)}%`
+                  : '--'}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between py-3.5">
+              <dt className="text-slate-400">Training Corpus</dt>
+              <dd className="font-mono text-slate-200">
+                {settings ? `${settings.dataset_size.toLocaleString('en-IN')} rows` : '--'}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between py-3.5">
+              <dt className="text-slate-400">Layer 2 AI Analyst</dt>
+              <dd className="font-mono text-slate-200">
+                {settings?.gemini_model ?? 'gemini-2.5-flash'} (
+                {settings?.gemini_enabled ? 'API Key Active' : 'Fallback Active'})
+              </dd>
+            </div>
+          </dl>
+        </section>
+      )}
     </div>
   );
 }

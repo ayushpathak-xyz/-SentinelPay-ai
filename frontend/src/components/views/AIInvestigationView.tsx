@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowRight,
+  BarChart3,
   CheckCircle2,
   Clock,
   FileSearch,
@@ -38,6 +40,8 @@ interface AIInvestigationViewProps {
   ) => Promise<void>;
 }
 
+type InvestigationPortion = 'evidence' | 'shap' | 'verdict';
+
 export function AIInvestigationView({
   transactions,
   selectedTxId,
@@ -45,6 +49,7 @@ export function AIInvestigationView({
   onUpdateInvestigation,
 }: AIInvestigationViewProps) {
   const [queueFilter, setQueueFilter] = useState<'FLAGGED' | 'ALL'>('FLAGGED');
+  const [portion, setPortion] = useState<InvestigationPortion>('evidence');
   const [noteDraft, setNoteDraft] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -77,7 +82,7 @@ export function AIInvestigationView({
 
   if (transactions.length === 0) {
     return (
-      <div className="fs-card flex flex-col items-center justify-center p-14 text-center">
+      <div className="animate-view-enter flex flex-col items-center justify-center py-20 text-center">
         <FileSearch className="h-9 w-9 text-slate-600" />
         <h2 className="mt-3 text-base font-semibold text-white">
           No cases in Investigation Queue
@@ -108,23 +113,21 @@ export function AIInvestigationView({
     : [];
 
   return (
-    <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-      {/* Left Queue */}
-      <aside className="fs-card flex max-h-[420px] flex-col overflow-hidden xl:col-span-4 xl:h-[660px] xl:max-h-none">
-        <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+    <div className="animate-view-enter grid grid-cols-1 gap-8 xl:grid-cols-12">
+      {/* Left Open Case List */}
+      <aside className="flex max-h-[380px] flex-col xl:col-span-4 xl:h-[640px] xl:max-h-none xl:border-r xl:border-white/[0.07] xl:pr-6">
+        <div className="flex items-center justify-between border-b border-white/[0.07] pb-3.5">
           <div>
-            <h2 className="text-sm font-semibold text-white">Investigation Queue</h2>
-            <p className="text-[11px] text-slate-400">
-              Select a transaction to audit evidence
-            </p>
+            <h2 className="text-sm font-semibold text-white">Case Queue</h2>
+            <p className="text-[11px] text-slate-400">Select a payment to inspect</p>
           </div>
-          <div className="flex rounded-lg border border-slate-800 bg-[#090D16] p-0.5 text-[11px]">
+          <div className="flex rounded-full border border-white/[0.07] bg-white/[0.02] p-0.5 text-[11px]">
             <button
               type="button"
               onClick={() => setQueueFilter('FLAGGED')}
-              className={`rounded-md px-2.5 py-1 font-medium ${
+              className={`rounded-full px-3 py-1 font-medium transition-colors ${
                 queueFilter === 'FLAGGED'
-                  ? 'bg-blue-600/25 text-blue-300'
+                  ? 'bg-blue-600 text-white'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
@@ -133,9 +136,9 @@ export function AIInvestigationView({
             <button
               type="button"
               onClick={() => setQueueFilter('ALL')}
-              className={`rounded-md px-2.5 py-1 font-medium ${
+              className={`rounded-full px-3 py-1 font-medium transition-colors ${
                 queueFilter === 'ALL'
-                  ? 'bg-blue-600/25 text-blue-300'
+                  ? 'bg-blue-600 text-white'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
@@ -144,7 +147,7 @@ export function AIInvestigationView({
           </div>
         </div>
 
-        <div className="flex-1 divide-y divide-slate-800/60 overflow-y-auto">
+        <div className="flex-1 divide-y divide-white/[0.05] overflow-y-auto pt-1">
           {queue.map((tx) => {
             const selected = tx.transaction_id === activeTx?.transaction_id;
             return (
@@ -152,10 +155,10 @@ export function AIInvestigationView({
                 key={tx.transaction_id}
                 type="button"
                 onClick={() => onSelectTx(tx.transaction_id)}
-                className={`flex w-full flex-col gap-1.5 px-4 py-3 text-left transition-colors ${
+                className={`flex w-full flex-col gap-1.5 rounded-xl px-3 py-3 text-left transition-all ${
                   selected
-                    ? 'bg-blue-600/12 border-l-2 border-l-blue-500'
-                    : 'hover:bg-slate-800/40'
+                    ? 'bg-blue-600/12 ring-1 ring-inset ring-blue-500/30'
+                    : 'hover:bg-white/[0.03]'
                 }`}
               >
                 <div className="flex items-center justify-between">
@@ -182,17 +185,17 @@ export function AIInvestigationView({
         </div>
       </aside>
 
-      {/* Right Workspace */}
+      {/* Right Progressive Workspace */}
       {activeTx && (
-        <section className="fs-card flex flex-col gap-5 p-5 xl:col-span-8">
+        <section className="space-y-6 xl:col-span-8">
           {/* Case Header */}
-          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-800 pb-4">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-700 bg-[#141D2F] font-mono text-xs font-bold text-blue-300">
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/[0.07] pb-5">
+            <div className="flex items-center gap-3.5">
+              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-white/[0.05] font-mono text-xs font-bold text-blue-300">
                 {getInitials(activeTx.customer_name)}
               </div>
               <div>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2.5">
                   <h2 className="font-mono text-base font-bold text-white">
                     {activeTx.transaction_id}
                   </h2>
@@ -206,193 +209,275 @@ export function AIInvestigationView({
             </div>
 
             <div className="text-right">
-              <div className="font-mono text-xl font-bold text-white">
+              <div className="font-mono text-2xl font-bold text-white">
                 {formatINR(activeTx.features.amount)}
               </div>
-              <div className="flex items-center justify-end gap-1 font-mono text-[11px] text-slate-400">
+              <div className="mt-0.5 flex items-center justify-end gap-1 font-mono text-[11px] text-slate-400">
                 <Clock className="h-3 w-3 text-emerald-400" />
                 <span>ML {activeTx.ml_latency_ms.toFixed(2)}ms</span>
               </div>
             </div>
           </div>
 
-          {/* Explicit Distinction: Model Prediction vs Verified Fraud Verdict */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="rounded-xl border border-slate-800 bg-[#141D2F]/70 p-4">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          {/* Model Prediction vs Verified Fraud Strip */}
+          <div className="grid grid-cols-1 gap-6 border-b border-white/[0.07] pb-5 sm:grid-cols-2 sm:divide-x sm:divide-white/[0.07]">
+            <div className="sm:pr-6">
+              <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
                 Automated Model Prediction (Layer 1)
               </div>
-              <div className="mt-2 flex items-center justify-between">
+              <div className="mt-2.5 flex items-center justify-between">
                 <PredictionBadge status={activeTx.status} />
-                <span className="font-mono text-sm font-bold text-slate-100">
+                <span className="font-mono text-sm font-bold text-white">
                   {(activeTx.risk_score * 100).toFixed(1)}% probability
                 </span>
               </div>
-              <p className="mt-2 text-[11px] text-slate-400">
-                Statistical output from XGBoost classifier. Subject to compliance review.
+              <p className="mt-2 text-xs text-slate-500">
+                Statistical XGBoost inference — pending human verification.
               </p>
             </div>
 
-            <div className="rounded-xl border border-slate-800 bg-[#141D2F]/70 p-4">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Verified Fraud / Compliance Status (Human)
+            <div className="sm:pl-6">
+              <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+                Verified Fraud / Compliance Verdict (Human)
               </div>
-              <div className="mt-2 flex items-center justify-between">
+              <div className="mt-2.5 flex items-center justify-between">
                 <InvestigationBadge status={activeTx.investigation_status} />
                 {activeTx.reviewed_at && (
                   <span className="font-mono text-[11px] text-slate-400">
-                    Updated {formatDateTime(activeTx.reviewed_at)}
+                    {formatDateTime(activeTx.reviewed_at)}
                   </span>
                 )}
               </div>
-              <p className="mt-2 text-[11px] text-slate-400">
-                Official analyst determination recorded in case audit log.
+              <p className="mt-2 text-xs text-slate-500">
+                Official compliance determination logged by Risk Operations.
               </p>
             </div>
           </div>
 
-          {/* Evidence-Based AI Explanation */}
-          <div className="rounded-xl border border-blue-500/25 bg-blue-500/[0.06] p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-semibold text-blue-300">
-                <Sparkles className="h-4 w-4" />
-                <span>Evidence-Based AI Explanation (SAR)</span>
+          {/* Progressive Portion Switcher */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex flex-wrap items-center gap-1 rounded-full border border-white/[0.07] bg-white/[0.02] p-1">
+              <button
+                type="button"
+                onClick={() => setPortion('evidence')}
+                className={`inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-medium transition-all ${
+                  portion === 'evidence'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-400 hover:text-slate-100'
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Evidence &amp; AI Summary
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPortion('shap')}
+                className={`inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-medium transition-all ${
+                  portion === 'shap'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-400 hover:text-slate-100'
+                }`}
+              >
+                <BarChart3 className="h-3.5 w-3.5" />
+                SHAP Attribution
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPortion('verdict')}
+                className={`inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-medium transition-all ${
+                  portion === 'verdict'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-400 hover:text-slate-100'
+                }`}
+              >
+                <UserCheck className="h-3.5 w-3.5" />
+                Review &amp; Verdict
+              </button>
+            </div>
+
+            {portion === 'evidence' && (
+              <button
+                type="button"
+                onClick={() => setPortion('shap')}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-400 hover:text-blue-300"
+              >
+                Next: SHAP Attribution
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {portion === 'shap' && (
+              <button
+                type="button"
+                onClick={() => setPortion('verdict')}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-400 hover:text-blue-300"
+              >
+                Proceed to Review Verdict
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+
+          {/* Portion 1: Evidence & AI Summary */}
+          {portion === 'evidence' && (
+            <div className="animate-panel-fade space-y-5">
+              <div className="border-l-2 border-blue-500 pl-4">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-blue-300">
+                  <Sparkles className="h-4 w-4" />
+                  <span>Evidence-Based AI Explanation (SAR)</span>
+                  <span className="font-mono text-[11px] font-normal text-slate-400">
+                    ·{' '}
+                    {activeTx.ai_analyst.source === 'gemini-2.5-flash'
+                      ? `Gemini 2.5 Flash (${activeTx.ai_analyst.analyst_latency_ms.toFixed(0)}ms)`
+                      : activeTx.ai_analyst.source === 'rule-based-fallback'
+                        ? 'Automated SAR Fallback'
+                        : 'Layer 1 Cleared'}
+                  </span>
+                </div>
+                <p className="mt-2.5 text-sm leading-relaxed text-slate-100">
+                  {activeTx.ai_analyst.summary}
+                </p>
               </div>
-              <span className="rounded-md border border-blue-500/30 bg-blue-500/10 px-2 py-0.5 font-mono text-[10px] text-blue-200">
-                {activeTx.ai_analyst.source === 'gemini-2.5-flash'
-                  ? `Gemini 2.5 Flash · ${activeTx.ai_analyst.analyst_latency_ms.toFixed(0)}ms`
-                  : activeTx.ai_analyst.source === 'rule-based-fallback'
-                    ? 'Automated SAR Fallback'
-                    : 'Layer 1 Cleared'}
-              </span>
+
+              <div className="space-y-2.5 pt-2">
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Observed Telemetry Evidence
+                </div>
+                <ul className="space-y-2 text-xs text-slate-300">
+                  {evidenceBullets.map((bullet, idx) => (
+                    <li key={idx} className="flex items-start gap-2.5">
+                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-blue-400" />
+                      <span>{bullet}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             </div>
+          )}
 
-            <p className="mt-2.5 text-xs leading-relaxed text-slate-100">
-              {activeTx.ai_analyst.summary}
-            </p>
+          {/* Portion 2: SHAP Attribution */}
+          {portion === 'shap' && (
+            <div className="animate-panel-fade space-y-4">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-slate-200">
+                  Top Model Feature Contributions (TreeSHAP)
+                </span>
+                <span className="font-mono text-[11px] text-slate-400">
+                  Recommended Action: {activeTx.ai_analyst.recommended_action}
+                </span>
+              </div>
 
-            <ul className="mt-3 space-y-1.5 border-t border-blue-500/15 pt-3 text-xs text-slate-300">
-              {evidenceBullets.map((bullet, idx) => (
-                <li key={idx} className="flex items-start gap-2">
-                  <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-blue-400" />
-                  <span>{bullet}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          {/* SHAP Drivers Visual */}
-          <div className="fs-card-elevated p-4">
-            <div className="mb-2 flex items-center justify-between text-xs">
-              <span className="font-semibold text-slate-200">
-                Top Model Feature Contributions (TreeSHAP)
-              </span>
-              <span className="font-mono text-[11px] text-slate-400">
-                System Action: {activeTx.ai_analyst.recommended_action}
-              </span>
-            </div>
-            <div className="h-28 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={shapBars}
-                  layout="vertical"
-                  margin={{ top: 2, right: 16, left: 4, bottom: 2 }}
-                >
-                  <XAxis type="number" domain={[0, 100]} hide />
-                  <YAxis
-                    type="category"
-                    dataKey="name"
-                    width={130}
-                    tick={{ fill: '#cbd5e1', fontSize: 11 }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    cursor={{ fill: 'rgba(148,163,184,0.06)' }}
-                    content={({ active, payload }) => {
-                      if (!active || !payload?.length) return null;
-                      const item = payload[0].payload as (typeof shapBars)[number];
-                      return (
-                        <div className="rounded-lg border border-slate-700 bg-[#0B101B] px-2.5 py-1.5 text-xs">
-                          <div className="font-semibold text-white">{item.name}</div>
-                          <div className="font-mono text-slate-300">Value: {item.value}</div>
-                          <div className="font-mono text-blue-400">
-                            SHAP: {item.shap >= 0 ? `+${item.shap}` : item.shap} ({item.impact}%)
+              <div className="h-40 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={shapBars}
+                    layout="vertical"
+                    margin={{ top: 4, right: 20, left: 4, bottom: 4 }}
+                  >
+                    <XAxis type="number" domain={[0, 100]} hide />
+                    <YAxis
+                      type="category"
+                      dataKey="name"
+                      width={132}
+                      tick={{ fill: '#cbd5e1', fontSize: 11 }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      cursor={{ fill: 'rgba(148,163,184,0.06)' }}
+                      content={({ active, payload }) => {
+                        if (!active || !payload?.length) return null;
+                        const item = payload[0].payload as (typeof shapBars)[number];
+                        return (
+                          <div className="rounded-xl border border-white/10 bg-[#0B101B] px-2.5 py-1.5 text-xs">
+                            <div className="font-semibold text-white">{item.name}</div>
+                            <div className="font-mono text-slate-300">Value: {item.value}</div>
+                            <div className="font-mono text-blue-400">
+                              SHAP: {item.shap >= 0 ? `+${item.shap}` : item.shap} ({item.impact}%)
+                            </div>
                           </div>
-                        </div>
-                      );
-                    }}
-                  />
-                  <Bar dataKey="impact" radius={[0, 4, 4, 0]} barSize={14}>
-                    {shapBars.map((entry, idx) => (
-                      <Cell
-                        key={idx}
-                        fill={entry.increasesRisk ? '#ef4444' : '#10b981'}
-                      />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+                        );
+                      }}
+                    />
+                    <Bar dataKey="impact" radius={[0, 6, 6, 0]} barSize={16}>
+                      {shapBars.map((entry, idx) => (
+                        <Cell
+                          key={idx}
+                          fill={entry.increasesRisk ? '#ef4444' : '#10b981'}
+                        />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
             </div>
-          </div>
+          )}
 
-          {/* Suggested Review Actions */}
-          <div className="rounded-xl border border-slate-800 bg-[#0B101B] p-4">
-            <div className="flex items-center gap-2 text-xs font-semibold text-white">
-              <UserCheck className="h-4 w-4 text-blue-400" />
-              <span>Suggested Review Actions &amp; Case Disposition</span>
+          {/* Portion 3: Suggested Review Actions & Case Disposition */}
+          {portion === 'verdict' && (
+            <div className="animate-panel-fade space-y-4">
+              <div>
+                <h3 className="text-sm font-semibold text-white">
+                  Suggested Review Actions &amp; Case Disposition
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Record an official compliance verdict to distinguish verified fraud from model
+                  predictions
+                </p>
+              </div>
+
+              <textarea
+                rows={3}
+                value={noteDraft}
+                onChange={(e) => setNoteDraft(e.target.value)}
+                placeholder="Optional compliance review note (e.g., customer confirmed travel via callback)..."
+                className="fs-input"
+              />
+
+              <div className="flex flex-wrap gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleDecision('VERIFIED_FRAUD')}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-red-500/15 px-4 py-2 text-xs font-semibold text-red-300 transition-colors hover:bg-red-500/25 disabled:opacity-50"
+                >
+                  <Lock className="h-3.5 w-3.5" />
+                  Verify as Confirmed Fraud
+                </button>
+
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleDecision('UNDER_REVIEW')}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-blue-500/15 px-4 py-2 text-xs font-semibold text-blue-300 transition-colors hover:bg-blue-500/25 disabled:opacity-50"
+                >
+                  <ShieldAlert className="h-3.5 w-3.5" />
+                  Escalate / Under Review
+                </button>
+
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleDecision('FALSE_POSITIVE')}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-4 py-2 text-xs font-semibold text-emerald-300 transition-colors hover:bg-emerald-500/25 disabled:opacity-50"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Mark False Positive
+                </button>
+
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleDecision('UNREVIEWED')}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/10 px-4 py-2 text-xs font-medium text-slate-300 transition-colors hover:bg-white/[0.04] disabled:opacity-50"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  Reset to Unreviewed
+                </button>
+              </div>
             </div>
-
-            <textarea
-              rows={2}
-              value={noteDraft}
-              onChange={(e) => setNoteDraft(e.target.value)}
-              placeholder="Optional compliance review note (e.g., customer confirmed travel via callback)..."
-              className="mt-2.5 w-full rounded-lg border border-slate-800 bg-[#0F1623] px-3 py-2 text-xs text-slate-100 placeholder-slate-500 outline-none focus:border-blue-500/60"
-            />
-
-            <div className="mt-3 flex flex-wrap gap-2.5">
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void handleDecision('VERIFIED_FRAUD')}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-500/15 px-3.5 py-2 text-xs font-semibold text-red-300 transition-colors hover:bg-red-500/25 disabled:opacity-50"
-              >
-                <Lock className="h-3.5 w-3.5" />
-                Verify as Confirmed Fraud
-              </button>
-
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void handleDecision('UNDER_REVIEW')}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-500/40 bg-blue-500/15 px-3.5 py-2 text-xs font-semibold text-blue-300 transition-colors hover:bg-blue-500/25 disabled:opacity-50"
-              >
-                <ShieldAlert className="h-3.5 w-3.5" />
-                Escalate / Under Review
-              </button>
-
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void handleDecision('FALSE_POSITIVE')}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-emerald-300 transition-colors hover:bg-emerald-500/25 disabled:opacity-50"
-              >
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                Mark False Positive
-              </button>
-
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void handleDecision('UNREVIEWED')}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#141D2F] px-3 py-2 text-xs font-medium text-slate-300 transition-colors hover:border-slate-600 disabled:opacity-50"
-              >
-                <ShieldCheck className="h-3.5 w-3.5" />
-                Reset to Unreviewed
-              </button>
-            </div>
-          </div>
+          )}
         </section>
       )}
     </div>
