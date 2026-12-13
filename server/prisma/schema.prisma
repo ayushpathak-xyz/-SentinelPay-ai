@@ -1,0 +1,54 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Account {
+  id                String        @id @default(uuid())
+  holderName        String
+  upiOrCardMask     String
+  city              String
+  avgTxnAmount      Float
+  deviceFingerprint String
+  createdAt         DateTime      @default(now())
+  transactions      Transaction[]
+}
+
+model Transaction {
+  id             String      @id @default(uuid())
+  accountId      String
+  account        Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  amount         Float
+  merchant       String
+  category       String
+  city           String
+  ipAddress      String
+  deviceId       String
+  paymentMethod  String
+  riskScore      Int
+  riskLevel      String
+  status         String
+  aiExplanation  String
+  triggeredRules String[]
+  createdAt      DateTime    @default(now())
+  alert          FraudAlert?
+
+  @@index([accountId, createdAt])
+  @@index([status])
+  @@index([riskLevel])
+}
+
+model FraudAlert {
+  id            String      @id @default(uuid())
+  transactionId String      @unique
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  analystStatus String      @default("PENDING")
+  notes         String?
+  resolvedAt    DateTime?
+
+  @@index([analystStatus])
+}
